@@ -10,6 +10,11 @@ on:
   schedule:
     - cron: "5 * * * *"
   workflow_dispatch:
+    inputs:
+      mode:
+        description: "Leave empty to follow the clock; 'recap' runs collect + recap now without starting a chain"
+        required: false
+        default: ""
 concurrency:
   group: collect
   cancel-in-progress: false
@@ -24,11 +29,14 @@ jobs:
       mode: ${{ steps.mode.outputs.mode }}
     steps:
       - id: mode
+        env:
+          FORCED_MODE: ${{ inputs.mode }}
         run: |
           h=$(TZ=Europe/Amsterdam date +%-H)
           if [ "$h" -ge 18 ] || [ "$h" -lt 3 ]; then mode=evening
           elif [ "$h" -ge 8 ] && [ "$h" -lt 11 ]; then mode=recap
           else mode=off; fi
+          case "$FORCED_MODE" in evening|recap) mode="$FORCED_MODE" ;; esac
           echo "Amsterdam hour $h: $mode"
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
   collect:
@@ -78,7 +86,7 @@ jobs:
   # Waits, then starts the next run, in every mode, so the chain never depends on cron.
   next:
     needs: [gate, collect]
-    if: always()
+    if: always() && inputs.mode == ''
     runs-on: ubuntu-latest
     timeout-minutes: 70
     steps:
