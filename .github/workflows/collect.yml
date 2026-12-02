@@ -1,15 +1,20 @@
 name: collect
-# Saves new EA games every ~10 minutes during game hours (18:00-03:00 Amsterdam) and does
-# nothing the rest of the day, so the database can sleep. One morning check (08:00-11:00)
-# posts last night's Discord recap. GitHub's cron is unreliable on new repos, so during game
-# hours each run waits, then starts the next one; the hourly cron starts the chain at 18:05
-# (and restarts it if it ever breaks). Runs outside game hours stop before touching the database.
+# Saves new EA games every ~10 minutes during game hours (18:00-03:00 Amsterdam). One morning
+# check per hour 08:00-11:00 posts last night's Discord recap. Other hours touch nothing.
+# GitHub's cron drops most runs, so the chain keeps itself going all day: each run waits
+# (8 minutes in the evening, otherwise until :05 past the next hour) and starts the next one.
+# The hourly cron only restarts the chain if it ever breaks.
 # The concurrency group keeps at most one running + one waiting, so chains can't pile up.
 # To stop collecting: disable this workflow in the Actions tab.
 on:
   schedule:
     - cron: "5 * * * *"
   workflow_dispatch:
+    inputs:
+      mode:
+        description: "Leave empty to follow the clock; 'recap' runs collect + recap now without starting a chain"
+        required: false
+        default: ""
 concurrency:
   group: collect
   cancel-in-progress: false
@@ -24,11 +29,14 @@ jobs:
       mode: ${{ steps.mode.outputs.mode }}
     steps:
       - id: mode
+        env:
+          FORCED_MODE: ${{ inputs.mode }}
         run: |
           h=$(TZ=Europe/Amsterdam date +%-H)
           if [ "$h" -ge 18 ] || [ "$h" -lt 3 ]; then mode=evening
           elif [ "$h" -ge 8 ] && [ "$h" -lt 11 ]; then mode=recap
           else mode=off; fi
+          case "$FORCED_MODE" in evening|recap) mode="$FORCED_MODE" ;; esac
           echo "Amsterdam hour $h: $mode"
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
   collect:
@@ -75,13 +83,25 @@ jobs:
           SITE_URL: ${{ secrets.SITE_URL }}
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-      # Scout requests are answered by the scout workflow, which the website starts.
-      # During game hours only: wait, then start the next run (the chain ends after 03:00).
+  # Waits, then starts the next run, in every mode, so the chain never depends on cron.
+  next:
+    needs: [gate, collect]
+    if: always() && inputs.mode == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    steps:
       - name: Wait until the next run
-        if: always() && needs.gate.outputs.mode == 'evening'
-        run: sleep 480
+        run: |
+          if [ "${{ needs.gate.outputs.mode }}" = evening ]; then delay=480
+          else
+            # Until :05 past the next hour (Amsterdam is a whole-hour offset from UTC).
+            m=$(date -u +%-M); s=$(date -u +%-S)
+            delay=$(( (65 - m) % 60 * 60 - s ))
+            [ "$delay" -lt 60 ] && delay=$(( delay + 3600 ))
+          fi
+          echo "next run in ${delay}s"
+          sleep "$delay"
       - name: Start the next run
-        if: always() && needs.gate.outputs.mode == 'evening'
         run: gh workflow run collect.yml --repo "${{ github.repository }}" --ref main
         env:
           GH_TOKEN: ${{ github.token }}
