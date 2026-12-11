@@ -79,6 +79,24 @@ describe("buildEcl", () => {
     expect(v.needsEntry.map((s) => s.game?.matchId).filter(Boolean)).toEqual(["a", "b"]);
   });
 
+  it("adds games sportsgamer doesn't count yet to a live standing", async () => {
+    const games = [
+      priv("a", "2026-12-12T19:30:00Z", { opponentClubId: 275, outcome: "W", goalsFor: 4, goalsAgainst: 1 }),
+      priv("b", "2026-12-12T20:10:00Z", { opponentClubId: 275, outcome: "W", overtime: true, goalsFor: 2, goalsAgainst: 1 }),
+    ];
+    const v = buildEcl(await data(), games, CLUB, NAME)!;
+    expect(v.pending).toMatchObject({ gp: 2, wins: 1, otWins: 1, points: 5 });
+    // 5 pts and +4: behind BAAAH eHockey and Nemezido (6 pts each), ahead of the 3-point teams.
+    expect(v.live).toEqual({ points: 5, gp: 2, goalDiff: 4, position: 3 });
+    // Nemezido lost one in overtime: 1 point on top of their 6.
+    const nemezido = v.group.teams.find((t) => t.team.eaId === 275)!.team.id;
+    expect(v.livePoints?.get(nemezido)).toBe(7);
+  });
+
+  it("has no live standing when sportsgamer is up to date", async () => {
+    expect(buildEcl(await data(), [], CLUB, NAME)!.live).toBeNull();
+  });
+
   it("matches by name when the opponent has no EA id on sportsgamer", async () => {
     const games = [priv("p1", "2026-12-10T19:40:00Z", { opponentClubId: 999, opponentName: "Persian  Pensseli" })];
     const v = buildEcl(await data(), games, CLUB, NAME)!;
