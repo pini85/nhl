@@ -6,10 +6,11 @@ import { HeatBadge } from "@/components/club/HeatBadge";
 import { sortLeaders } from "@/lib/stats/sort";
 import type { Heat } from "@/lib/stats/trends";
 import { cn } from "@/lib/utils";
+import { GAME_KINDS, kindHasExtras, type GameKind } from "@/lib/stats/gameKinds";
 import type { Badge, GoalieTotals, SkaterTotals } from "@/lib/stats/players";
 
 type Range = "all" | "30d" | "last10";
-type Data = Record<Range, { skaters: SkaterTotals[]; goalies: GoalieTotals[] }>;
+type Data = Record<GameKind, Record<Range, { skaters: SkaterTotals[]; goalies: GoalieTotals[] }>>;
 
 const RANGES: { key: Range; label: string }[] = [
   { key: "all", label: "All time" },
@@ -87,11 +88,12 @@ export function Leaders({
   withExtras?: Partial<Record<Range, boolean>>; // range includes stats from games without a box score
 }) {
   const [range, setRange] = useState<Range>("all");
+  const [gameKind, setGameKind] = useState<GameKind>("all");
   const [kind, setKind] = useState<"skaters" | "goalies">("skaters");
   const [sort, setSort] = useState<string>("points");
 
   const cols = kind === "skaters" ? SKATER_COLS : GOALIE_COLS;
-  const rows = sortLeaders(data[range][kind] as Array<SkaterTotals | GoalieTotals>, sort);
+  const rows = sortLeaders(data[gameKind][range][kind] as Array<SkaterTotals | GoalieTotals>, sort);
 
   return (
     <>
@@ -109,10 +111,13 @@ export function Leaders({
         />
         <Chips items={RANGES} value={range} onChange={setRange} />
       </div>
+      <div className="no-scrollbar -mx-4 overflow-x-auto px-4 pb-2">
+        <Chips items={GAME_KINDS} value={gameKind} onChange={setGameKind} />
+      </div>
 
       <section className="arena-card overflow-x-auto">
         {!rows.length ? (
-          <p className="p-4 text-sm text-[var(--muted-fg)]">No {kind} in this range.</p>
+          <p className="p-4 text-sm text-[var(--muted-fg)]">No {kind} in these games yet.</p>
         ) : (
           <table className="tabular w-full text-xs">
             <thead className="text-[10px] text-[var(--muted-fg)]">
@@ -160,11 +165,13 @@ export function Leaders({
           </table>
         )}
       </section>
-      <p className="mt-2 text-[10px] text-[var(--muted-fg)]">Only games played for Drop drop drop, without private matches (the game leaves those out too). Swipe the table for more stats, tap a column to sort.</p>
+      <p className="mt-2 text-[10px] text-[var(--muted-fg)]">
+        {GAME_KINDS.find((k) => k.key === gameKind)!.note} Swipe the table for more stats, tap a column to sort.
+      </p>
       <p className="mt-1 text-[10px] text-[var(--muted-fg)]">
         OVR: average of EA&apos;s per-game offense, defense and teamplay ratings, from box-score games (needs 3+).
       </p>
-      {kind === "skaters" && withExtras[range] && (
+      {kind === "skaters" && kindHasExtras(gameKind) && withExtras[range] && (
         <p className="mt-1 text-[10px] text-[var(--muted-fg)]">Includes older games without a box score, from the in-game club stats.</p>
       )}
     </>

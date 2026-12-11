@@ -2,15 +2,21 @@
 
 import { useState } from "react";
 import { THEM, US } from "@/components/charts/palette";
+import { Chips } from "@/components/club/Leaders";
 import { compareRows } from "@/lib/stats/compare";
+import { GAME_KINDS, type GameKind } from "@/lib/stats/gameKinds";
 import type { SkaterTotals } from "@/lib/stats/players";
 
-export function CompareView({ skaters }: { skaters: SkaterTotals[] }) {
-  const [aId, setA] = useState(skaters[0]?.eaPlayerId ?? "");
-  const [bId, setB] = useState(skaters[1]?.eaPlayerId ?? "");
-  const a = skaters.find((s) => s.eaPlayerId === aId);
-  const b = skaters.find((s) => s.eaPlayerId === bId);
-  if (skaters.length < 2) return <p className="mt-4 text-sm text-[var(--muted-fg)]">Need at least two skaters to compare.</p>;
+export function CompareView({ skaters: byKind }: { skaters: Record<GameKind, SkaterTotals[]> }) {
+  const all = byKind.all;
+  const [kind, setKind] = useState<GameKind>("all");
+  const [aId, setA] = useState(all[0]?.eaPlayerId ?? "");
+  const [bId, setB] = useState(all[1]?.eaPlayerId ?? "");
+  if (all.length < 2) return <p className="mt-4 text-sm text-[var(--muted-fg)]">Need at least two skaters to compare.</p>;
+  const skaters = all; // the pickers list everyone; the numbers come from the chosen game type
+  const a = byKind[kind].find((s) => s.eaPlayerId === aId);
+  const b = byKind[kind].find((s) => s.eaPlayerId === bId);
+  const missing = [!a && all.find((s) => s.eaPlayerId === aId)?.name, !b && all.find((s) => s.eaPlayerId === bId)?.name].filter(Boolean);
 
   const select = (value: string, set: (v: string) => void, color: string, label: string) => (
     <label className="flex-1">
@@ -37,6 +43,14 @@ export function CompareView({ skaters }: { skaters: SkaterTotals[] }) {
         <span className="text-xs text-[var(--muted-fg)]">vs</span>
         {select(bId, setB, THEM, "Second player")}
       </div>
+      <div className="no-scrollbar -mx-4 mt-2 overflow-x-auto px-4">
+        <Chips items={GAME_KINDS} value={kind} onChange={setKind} />
+      </div>
+      {missing.length > 0 && (
+        <p className="mt-4 text-sm text-[var(--muted-fg)]">
+          {missing.join(" and ")} {missing.length === 1 ? "hasn't" : "haven't"} played {GAME_KINDS.find((k) => k.key === kind)!.label.toLowerCase()} games as a skater yet.
+        </p>
+      )}
       {a && b && (
         <section className="arena-card my-3 p-3.5" aria-label={`${a.name} compared with ${b.name}`}>
           <ul className="flex justify-between text-[10px] text-[var(--muted-fg)]">

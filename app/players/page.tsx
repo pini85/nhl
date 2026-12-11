@@ -7,6 +7,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CLUB_ID } from "@/lib/config";
 import { getExtraStats, getGames, getOurLines, getSnapshot } from "@/lib/data/club";
+import { getEclMatchIds } from "@/lib/data/ecl";
+import { GAME_KINDS, gameKindFilter, kindHasExtras, type GameKind } from "@/lib/stats/gameKinds";
 import { extrasInRange, filterGames, playerTotals } from "@/lib/stats/players";
 import { clubRecords, currentStreak, milestones } from "@/lib/stats/records";
 import { RecordsView } from "@/components/club/RecordsView";
@@ -54,13 +56,21 @@ export default function PlayersPage() {
 
 async function LeadersData() {
   await connection(); // "30 days" depends on the current time
-  const [games, lines, snapshot, extras] = await Promise.all([getGames(), getOurLines(), getSnapshot(), getExtraStats()]);
+  const [games, lines, snapshot, extras, eclIds] = await Promise.all([getGames(), getOurLines(), getSnapshot(), getExtraStats(), getEclMatchIds()]);
   if (!lines.length) return <EmptyState title="No player stats yet" />;
   const now = new Date();
-  const totalsFor = (range: "all" | "30d" | "last10") => {
-    const ids = filterGames(games, range, now);
-    return playerTotals(lines.filter((l) => ids.has(l.matchId)), games, snapshot?.members ?? null, CLUB_ID, extrasInRange(extras, range, now));
+  const ecl = new Set(eclIds);
+  const forKind = (kind: GameKind) => {
+    const counts = gameKindFilter(kind, ecl);
+    const kindGames = games.filter(counts);
+    const totals = (range: "all" | "30d" | "last10") => {
+      const ids = filterGames(kindGames, range, now);
+      const kindExtras = kindHasExtras(kind) ? extrasInRange(extras, range, now) : [];
+      return playerTotals(lines.filter((l) => ids.has(l.matchId)), games, snapshot?.members ?? null, CLUB_ID, kindExtras, counts);
+    };
+    return { all: totals("all"), "30d": totals("30d"), last10: totals("last10") };
   };
+  const data = Object.fromEntries(GAME_KINDS.map((k) => [k.key, forKind(k.key)])) as Record<GameKind, ReturnType<typeof forKind>>;
   const withExtras = {
     all: extrasInRange(extras, "all", now).length > 0,
     "30d": extrasInRange(extras, "30d", now).length > 0,
@@ -70,7 +80,7 @@ async function LeadersData() {
   const ovr = Object.fromEntries(
     [...new Set(lines.map((l) => l.eaPlayerId))].map((id) => [id, playerCard(lines, games, id)?.ovr ?? null]),
   );
-  return <Leaders data={{ all: totalsFor("all"), "30d": totalsFor("30d"), last10: totalsFor("last10") }} heat={heat} ovr={ovr} withExtras={withExtras} />;
+  return <Leaders data={data} heat={heat} ovr={ovr} withExtras={withExtras} />;
 }
 
 async function RecordsData() {
