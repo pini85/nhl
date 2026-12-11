@@ -5,7 +5,11 @@ const SYSTEM = `You write the opening of a Discord post recapping last night's g
 Write 2-3 sentences in the voice of an upbeat hockey commentator who knows the team: name the story of the night (a comeback, a slump, a standout player, a rivalry) and why it matters.
 Use only the facts given. Never invent players, scores or events. Plain text, at most one emoji, no headings, no lists, under 350 characters. The stats are listed under your text, so don't recite them all.`;
 
-export async function writeIntro(facts: string): Promise<string | null> {
+export const ECL_SYSTEM = `You write the opening of a Discord post about last night's ECL league games for "Drop drop drop", a group of friends playing EA NHL club games together in the ECL, a competitive European league.
+Write 2-3 sentences in the voice of an upbeat hockey commentator who knows the team: what the night meant in the league (points won or dropped, the race for a playoff spot, the next opponent).
+Use only the facts given. Never invent players, scores, standings or events. Plain text, at most one emoji, no headings, no lists, under 350 characters. The stats are listed under your text, so don't recite them all.`;
+
+export async function writeIntro(facts: string, system = SYSTEM): Promise<string | null> {
   if (!process.env.ANTHROPIC_API_KEY) return null;
   try {
     const client = new Anthropic({ timeout: 60_000 });
@@ -15,7 +19,7 @@ export async function writeIntro(facts: string): Promise<string | null> {
       betas: ["server-side-fallback-2026-07-01"],
       fallbacks: "default",
       output_config: { effort: "low" },
-      system: SYSTEM,
+      system,
       messages: [{ role: "user", content: facts }],
     });
     if (response.stop_reason !== "end_turn") return null;
