@@ -12,6 +12,7 @@ import { StatTile } from "@/components/club/StatTile";
 import { Skeleton } from "@/components/ui/skeleton";
 import { CLUB_ID } from "@/lib/config";
 import { getGames } from "@/lib/data/club";
+import { getEcl } from "@/lib/data/ecl";
 import { getClubRows, getOpponentLines, getOpponentSnapshot, getScoutedClubs } from "@/lib/data/opponents";
 import { getDivision } from "@/lib/divisions";
 import {
@@ -58,9 +59,11 @@ async function ClubContent({ params }: { params: Promise<{ clubId: string }> }) 
     getScoutedClubs(),
   ]);
   const h2h = headToHead(games.filter((g) => g.opponentClubId === clubId))[0] ?? null;
-  if (!snapshot && !h2h) notFound();
+  // An ECL opponent we haven't scouted or played yet still gets a page, so it can be scouted from here.
+  const eclTeam = snapshot || h2h ? null : await findEclTeam(clubId);
+  if (!snapshot && !h2h && !eclTeam) notFound();
 
-  const name = snapshot?.name ?? h2h?.name ?? `Club ${clubId}`;
+  const name = snapshot?.name ?? h2h?.name ?? eclTeam?.name ?? `Club ${clubId}`;
   const crest = snapshot?.crestAssetId ?? clubRows.find((r) => r.clubId === clubId && r.crestAssetId)?.crestAssetId ?? null;
   const division = snapshot?.division ? getDivision(snapshot.division) : null;
   const danger = dangerousPlayers(theirLines, clubId);
@@ -507,4 +510,9 @@ function theirRecentGames(
     playedAt: null,
     href: link(r.opponentClubId, null),
   }));
+}
+
+async function findEclTeam(clubId: number) {
+  const ecl = await getEcl();
+  return ecl?.groups.flatMap((g) => g.teams).find((t) => t.team.eaId === clubId)?.team ?? null;
 }
