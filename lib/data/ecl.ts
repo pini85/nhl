@@ -1,4 +1,7 @@
 import { cacheLife, cacheTag } from "next/cache";
+import { CLUB_ID, CLUB_NAME, CLUB_TAG } from "@/lib/config";
+import { getGames } from "@/lib/data/club";
+import { buildEcl } from "@/lib/ecl/model";
 import { fetchEcl, type EclData } from "@/lib/ecl/sportsgamer";
 
 export const ECL_TAG = "ecl";
@@ -16,4 +19,18 @@ export async function getEcl(): Promise<EclData | null> {
     cacheLife("minutes");
     return null;
   }
+}
+
+/** Match ids of our ECL games; empty when sportsgamer can't be reached. */
+export async function getEclMatchIds(): Promise<string[]> {
+  "use cache";
+  cacheTag(ECL_TAG);
+  cacheTag(CLUB_TAG);
+  const [data, games] = await Promise.all([getEcl(), getGames()]);
+  if (!data) {
+    cacheLife("minutes");
+    return [];
+  }
+  cacheLife("ecl");
+  return [...(buildEcl(data, games, CLUB_ID, CLUB_NAME)?.tags.keys() ?? [])];
 }

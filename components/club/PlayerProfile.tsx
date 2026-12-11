@@ -8,10 +8,13 @@ import { Section } from "@/components/club/Section";
 import { StatTile } from "@/components/club/StatTile";
 import { CLUB_ID } from "@/lib/config";
 import { getExtraStats, getGames, getOurLines, getPlayer, getSnapshot } from "@/lib/data/club";
+import { getEclMatchIds } from "@/lib/data/ecl";
 import { getClubRows } from "@/lib/data/opponents";
+import { PlayerStatsByKind } from "@/components/club/PlayerStatsByKind";
+import { GAME_KINDS, gameKindFilter, gameKindOf, kindHasExtras, type GameKind } from "@/lib/stats/gameKinds";
 import { allAwards, badgeCabinet } from "@/lib/stats/awards";
 import { BadgeCabinet } from "@/components/club/AwardChips";
-import { playerTotals } from "@/lib/stats/players";
+import { playerTotals, type GoalieTotals, type SkaterTotals } from "@/lib/stats/players";
 import { heat, playerForm } from "@/lib/stats/trends";
 import { playerCard } from "@/lib/stats/cards";
 import { PlayerCard } from "@/components/club/PlayerCard";
@@ -20,27 +23,34 @@ import { HeatBadge } from "@/components/club/HeatBadge";
 import { PlayerExtras } from "@/components/club/PlayerExtras";
 import { bestTeammates, nextMilestones, recordStanding, vsTeam } from "@/lib/stats/personal";
 import { clubRecords } from "@/lib/stats/records";
-import { formatRecord } from "@/lib/stats/record";
 
 const POS: Record<string, string> = { center: "Center", leftWing: "Left wing", rightWing: "Right wing", defenseMen: "Defense", goalie: "Goalie" };
 
 /** Everything a player page shows; the Me tab renders it too (you = true), with `top` under the header. */
 export async function PlayerProfile({ playerId, you = false, top }: { playerId: string; you?: boolean; top?: ReactNode }) {
-  const [detail, snapshot, allGames, allLines, clubRows, extras] = await Promise.all([
+  const [detail, snapshot, allGames, allLines, clubRows, extras, eclIds] = await Promise.all([
     getPlayer(playerId),
     getSnapshot(),
     getGames(),
     getOurLines(),
     getClubRows(),
     getExtraStats(),
+    getEclMatchIds(),
   ]);
   if (!detail) notFound();
   const { lines, games } = detail;
   const roster = snapshot?.members ?? null;
   const mine = extras.filter((e) => e.eaPlayerId === playerId);
-  const { skaters, goalies } = playerTotals(lines, games, roster, CLUB_ID, mine);
-  const sk = skaters[0];
-  const gl = goalies[0];
+  const ecl = new Set(eclIds);
+  const totals = (kind: GameKind) => playerTotals(lines, games, roster, CLUB_ID, kindHasExtras(kind) ? mine : [], gameKindFilter(kind, ecl));
+  const byKind = Object.fromEntries(
+    GAME_KINDS.map(({ key }) => {
+      const t = totals(key);
+      return [key, { skater: t.skaters[0] ?? null, goalie: t.goalies[0] ?? null }];
+    }),
+  ) as Record<GameKind, { skater: SkaterTotals | null; goalie: GoalieTotals | null }>;
+  const sk = byKind.all.skater;
+  const gl = byKind.all.goalie;
   const name = sk?.name ?? gl?.name ?? lines[0].playerName;
   const badge = sk?.badge ?? gl?.badge ?? "guest";
   const positions: Record<string, number> = {};
@@ -77,44 +87,9 @@ export async function PlayerProfile({ playerId, you = false, top }: { playerId: 
         teammates={bestTeammates(allLines, allGames, playerId, CLUB_ID)}
       />
 
-      {sk && (
-        <Section title="Club stats · skater">
-          <div className="grid grid-cols-4 gap-1.5">
-            <StatTile label="GP" value={sk.gp} />
-            <StatTile label="Goals" value={sk.goals} glow />
-            <StatTile label="Assists" value={sk.assists} />
-            <StatTile label="Points" value={sk.points} glow />
-            <StatTile label="P/GP" value={sk.pointsPerGame.toFixed(2)} />
-            <StatTile label="+/-" value={sk.plusMinus > 0 ? `+${sk.plusMinus}` : sk.plusMinus} />
-            <StatTile label="Shots" value={sk.shots} />
-            <StatTile label="SH%" value={`${sk.shotPct.toFixed(0)}%`} />
-            <StatTile label="Pass%" value={`${sk.passPct.toFixed(0)}%`} />
-            <StatTile label="Hits" value={sk.hits} />
-            <StatTile label="PIM" value={sk.pim} />
-            <StatTile label="PPG" value={sk.ppg} />
-            <StatTile label="Takeaways" value={sk.takeaways} />
-            <StatTile label="Giveaways" value={sk.giveaways} />
-            <StatTile label="INT" value={sk.interceptions} />
-            <StatTile label="Blocks" value={sk.blockedShots} />
-          </div>
-          {mine.length > 0 && (
-            <p className="mt-2 text-[10px] text-[var(--muted-fg)]">Includes older games without a box score, from the in-game club stats.</p>
-          )}
-        </Section>
-      )}
+      <PlayerStatsByKind stats={byKind} withExtras={mine.length > 0} />
 
       {sk && <FormChart data={playerForm(lines, games)} />}
-
-      {gl && (
-        <Section title="Club stats · goalie">
-          <div className="grid grid-cols-4 gap-1.5">
-            <StatTile label="GP" value={gl.gp} />
-            <StatTile label="SV%" value={gl.savePct.toFixed(3).replace(/^0/, "")} glow />
-            <StatTile label="GAA" value={gl.gaa.toFixed(2)} />
-            <StatTile label="Record" value={formatRecord(gl)} />
-          </div>
-        </Section>
-      )}
 
       <BadgeCabinet badges={badgeCabinet(allAwards(allLines, allGames, clubRows, CLUB_ID), playerId)} />
 
@@ -144,7 +119,14 @@ export async function PlayerProfile({ playerId, you = false, top }: { playerId: 
                   <span className="w-11 shrink-0">
                     <ResultPill outcome={g.outcome} overtime={g.overtime} dnf={g.dnf} />
                   </span>
-                  <span className="min-w-0 flex-1 truncate">{g.opponentName ?? `Club ${g.opponentClubId}`}</span>
+                  <span className="min-w-0 flex-1 truncate">
+                    {g.opponentName ?? `Club ${g.opponentClubId}`}
+                    {gameKindOf(g, ecl) !== "public" && (
+                      <span className="ml-1.5 rounded bg-white/[0.07] px-1 py-px text-[9px] font-semibold tracking-wide text-[var(--muted-fg)] uppercase">
+                        {gameKindOf(g, ecl) === "ecl" ? "ECL" : "Private"}
+                      </span>
+                    )}
+                  </span>
                   <span className="tabular text-xs text-[var(--muted-fg)]">
                     {l.position === "goalie" ? `${l.glSaves}/${l.glShots} SV` : `${l.goals}G ${l.assists}A ${l.plusMinus > 0 ? "+" : ""}${l.plusMinus}`}
                   </span>
