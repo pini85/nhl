@@ -35,8 +35,7 @@ async function EclContent() {
   const view = buildEcl(data, games, CLUB_ID, CLUB_NAME);
   if (!view) return <EmptyState title={`${CLUB_NAME} isn't in this ECL league`} />;
 
-  const { us, ourRow, league, eaRecord } = view;
-  const behind = eaRecord.gp - (ourRow?.gp ?? 0);
+  const { us, ourRow, league, live, pending } = view;
 
   return (
     <>
@@ -59,6 +58,9 @@ async function EclContent() {
           <div className="text-center">
             <div className="glow tabular text-4xl font-black text-[var(--accent-blue)]">{view.position ? ordinal(view.position) : "–"}</div>
             <div className="text-[10px] tracking-wide text-[var(--muted-fg)] uppercase">in {view.group.name}</div>
+            {live && live.position !== view.position && (
+              <div className="mt-0.5 text-[10px] font-bold text-[var(--otl-fg)]">{ordinal(live.position)} live</div>
+            )}
           </div>
           <div className="grid flex-1 grid-cols-3 gap-1.5">
             <StatTile label="Points" value={ourRow?.points ?? 0} glow />
@@ -72,10 +74,12 @@ async function EclContent() {
             {ourRow.streak && ` · streak ${ourRow.streak}`}
           </p>
         )}
-        {behind > 0 && (
+        {live && (
           <p className="mt-2.5 rounded-lg bg-[var(--otl-bg)] px-2.5 py-1.5 text-[11px] text-[var(--otl-fg)]">
-            Our EA games say {eaRecord.points} pts from {eaRecord.gp} games. sportsgamer counts {ourRow?.gp ?? 0} so far: {behind}{" "}
-            {behind === 1 ? "game still needs" : "games still need"} the stats entered.
+            <b>
+              Live: {live.points} pts, {ordinal(live.position)}
+            </b>{" "}
+            {`with our ${pending.gp} ${pending.gp === 1 ? "game" : "games"} not on sportsgamer yet (${pending.wins + pending.otWins}-${pending.otLosses + pending.losses}, +${pending.points} pts). The official table catches up once the stats are entered there.`}
           </p>
         )}
       </Section>

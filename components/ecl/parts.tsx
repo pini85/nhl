@@ -73,7 +73,7 @@ export function fixtureRecord(f: EclFixture, us: SgTeam): string | null {
 }
 
 export function StandingsTable({ view }: { view: EclView }) {
-  const { group, us } = view;
+  const { group, us, live } = view;
   return (
     <div className="-mx-1 overflow-x-auto">
       <table className="tabular w-full text-[11px]">
@@ -88,11 +88,12 @@ export function StandingsTable({ view }: { view: EclView }) {
             <th className="px-1 font-semibold">L</th>
             <th className="px-1 font-semibold">GD</th>
             <th className="px-1 font-semibold">P</th>
+            {live && <th className="px-1 font-semibold text-[var(--otl-fg)]">Live</th>}
           </tr>
         </thead>
         <tbody>
           {group.teams.map((row, i) => (
-            <StandingRow key={row.team.id} row={row} pos={i + 1} me={row.team.id === us.id} />
+            <StandingRow key={row.team.id} row={row} pos={i + 1} me={row.team.id === us.id} live={view.livePoints?.get(row.team.id) ?? null} changed={(view.livePoints?.get(row.team.id) ?? row.points) !== row.points} />
           ))}
         </tbody>
       </table>
@@ -100,7 +101,7 @@ export function StandingsTable({ view }: { view: EclView }) {
   );
 }
 
-function StandingRow({ row, pos, me }: { row: SgStanding; pos: number; me: boolean }) {
+function StandingRow({ row, pos, me, live, changed }: { row: SgStanding; pos: number; me: boolean; live: number | null; changed: boolean }) {
   const gd = row.goalsFor - row.goalsAgainst;
   return (
     <tr className={cn("border-t border-[var(--card-border)] text-center", me && "bg-[rgba(92,200,255,0.12)] font-bold")}>
@@ -118,6 +119,7 @@ function StandingRow({ row, pos, me }: { row: SgStanding; pos: number; me: boole
       <td className="px-1">{row.losses}</td>
       <td className="px-1">{gd > 0 ? `+${gd}` : gd}</td>
       <td className="px-1 font-black">{row.points}</td>
+      {live !== null && <td className={cn("px-1", changed ? "font-black text-[var(--otl-fg)]" : "text-[var(--muted-fg)]")}>{live}</td>}
     </tr>
   );
 }

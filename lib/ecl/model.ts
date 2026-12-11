@@ -43,6 +43,12 @@ export type EclView = {
   tags: Map<string, EclGameTag>;
   /** Our record counted from the EA games we matched (fills in before sportsgamer is up to date). */
   eaRecord: Record4;
+  /** Our EA games that sportsgamer doesn't count yet (no box score entered there). */
+  pending: Record4;
+  /** Our standing with the pending games added, or null when nothing is pending. */
+  live: { points: number; gp: number; goalDiff: number; position: number } | null;
+  /** Every team's points with our pending games added (our opponents' side too); null when nothing is pending. */
+  livePoints: Map<number, number> | null;
   next: EclFixture | null;
   needsEntry: EclSlot[];
 };
@@ -70,6 +76,8 @@ export function outcomeKey(g: Pick<GameLite, "outcome" | "overtime">): "wins" | 
 }
 
 // `now` defaults to when the schedule was fetched, so pages can prerender without reading the clock.
+const THEIR_SIDE = { wins: "losses", otWins: "otLosses", otLosses: "otWins", losses: "wins" } as const;
+
 export function buildEcl(data: EclData, games: GameLite[], eaClubId: number, clubName: string, now = new Date(data.fetchedAt)): EclView | null {
   const us = findUs(data, eaClubId, clubName);
   if (!us) return null;
@@ -143,7 +151,10 @@ export function buildEcl(data: EclData, games: GameLite[], eaClubId: number, clu
     });
   }
 
-  const eaRecord: Record4 = { gp: 0, wins: 0, otWins: 0, otLosses: 0, losses: 0, points: 0, goalsFor: 0, goalsAgainst: 0 };
+  const empty = (): Record4 => ({ gp: 0, wins: 0, otWins: 0, otLosses: 0, losses: 0, points: 0, goalsFor: 0, goalsAgainst: 0 });
+  const eaRecord = empty();
+  const pending = empty();
+  const oppPending = new Map<number, { points: number; goalDiff: number }>();
   const pts = { wins: data.league.points.win, otWins: data.league.points.otWin, otLosses: data.league.points.otLoss, losses: data.league.points.loss };
   for (const f of fixtures) {
     for (const s of f.slots) {
@@ -154,7 +165,34 @@ export function buildEcl(data: EclData, games: GameLite[], eaClubId: number, clu
       eaRecord.points += pts[k];
       eaRecord.goalsFor += s.game.goalsFor;
       eaRecord.goalsAgainst += s.game.goalsAgainst;
+      if (s.matchup.result?.hasStats) continue; // sportsgamer counts it already
+      pending.gp++;
+      pending[k]++;
+      pending.points += pts[k];
+      pending.goalsFor += s.game.goalsFor;
+      pending.goalsAgainst += s.game.goalsAgainst;
+      const theirs = THEIR_SIDE[k];
+      const o = oppPending.get(f.opponent.id) ?? { points: 0, goalDiff: 0 };
+      o.points += pts[theirs];
+      o.goalDiff += s.game.goalsAgainst - s.game.goalsFor;
+      oppPending.set(f.opponent.id, o);
     }
+  }
+
+  let live: EclView["live"] = null;
+  let livePoints: EclView["livePoints"] = null;
+  if (pending.gp > 0 && ourRow) {
+    const table = group.teams.map((t) => {
+      const extra = t.team.id === us.id
+        ? { points: pending.points, goalDiff: pending.goalsFor - pending.goalsAgainst }
+        : (oppPending.get(t.team.id) ?? { points: 0, goalDiff: 0 });
+      return { id: t.team.id, points: t.points + extra.points, goalDiff: t.goalsFor - t.goalsAgainst + extra.goalDiff };
+    });
+    const me = table.find((t) => t.id === us.id)!;
+    // Points first, then goal difference: the same order as the sportsgamer table.
+    const ahead = table.filter((t) => t.id !== us.id && (t.points > me.points || (t.points === me.points && t.goalDiff > me.goalDiff))).length;
+    live = { points: me.points, gp: ourRow.gp + pending.gp, goalDiff: me.goalDiff, position: ahead + 1 };
+    livePoints = new Map(table.map((t) => [t.id, t.points]));
   }
 
   const next = fixtures.find((f) => f.slots.some((s) => s.status === "scheduled" || s.status === "overdue")) ?? null;
@@ -169,6 +207,9 @@ export function buildEcl(data: EclData, games: GameLite[], eaClubId: number, clu
     fixtures,
     tags,
     eaRecord,
+    pending,
+    live,
+    livePoints,
     next,
     needsEntry,
   };
