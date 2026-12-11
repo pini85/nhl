@@ -101,6 +101,10 @@ export default async function Home() {
         <span className="text-[var(--accent-blue)]">Open →</span>
       </Link>
     ),
+    <Link key="galaxy" href="/galaxy" className="arena-card my-3 flex items-center justify-between px-3.5 py-3 text-sm font-semibold">
+      <span>🌌 Galaxy</span>
+      <span className="text-[var(--accent-blue)]">Open →</span>
+    </Link>,
     <FunFacts key="facts" facts={funFacts(lines, games, CLUB_ID).map(({ key, text }) => ({ key, text }))} />,
     <Link key="search" href="/opponents" className="arena-card my-3 flex items-center gap-2 px-3.5 py-3 text-sm text-[var(--muted-fg)]">
       <Search className="size-4" aria-hidden /> Scouting a club? Search opponents

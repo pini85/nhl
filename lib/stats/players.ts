@@ -67,9 +67,11 @@ export function playerTotals(
   roster: RosterMember[] | null,
   ourClubId: number,
   extras: ExtraStats[] = [],
+  // Which games count; the ECL view passes its own (ECL games are private).
+  counts: (game: GameLite | undefined) => boolean = COUNTS_FOR_CLUB_STATS,
 ): { skaters: SkaterTotals[]; goalies: GoalieTotals[] } {
   const gameById = new Map(games.map((g) => [g.matchId, g]));
-  const ours = lines.filter((l) => l.clubId === ourClubId && COUNTS_FOR_CLUB_STATS(gameById.get(l.matchId)));
+  const ours = lines.filter((l) => l.clubId === ourClubId && counts(gameById.get(l.matchId)));
 
   // Latest name and "ever a non-guest" per player.
   const meta = new Map<string, { name: string; everNonGuest: boolean }>();

@@ -10,7 +10,9 @@ import { ShareButton } from "@/components/club/ShareButton";
 import { Skeleton } from "@/components/ui/skeleton";
 import { CLUB_ID, CLUB_NAME } from "@/lib/config";
 import { ClubLogo } from "@/components/club/ClubLogo";
-import { getMatch } from "@/lib/data/club";
+import { getGames, getMatch } from "@/lib/data/club";
+import { getEcl } from "@/lib/data/ecl";
+import { buildEcl } from "@/lib/ecl/model";
 import type { MatchClubRow } from "@/lib/ea/normalize";
 import { threeStars } from "@/lib/stats/nights";
 import { gameAwards, seasonDivisionFromMatch } from "@/lib/stats/awards";
@@ -83,6 +85,12 @@ async function GameContent({ params }: { params: Promise<{ matchId: string }> })
         {game.dnf === "we_quit" && <p className="mt-3 text-center text-[11px] text-[var(--muted-fg)]">⚑ We quit this game</p>}
       </section>
 
+      {game.matchType === "club_private" && (
+        <Suspense fallback={null}>
+          <EclBanner matchId={game.matchId} />
+        </Suspense>
+      )}
+
       {game.source === "summary" ? (
         <>
           <Section>
@@ -147,5 +155,20 @@ async function GameContent({ params }: { params: Promise<{ matchId: string }> })
         </>
       )}
     </>
+  );
+}
+
+async function EclBanner({ matchId }: { matchId: string }) {
+  const [ecl, games] = await Promise.all([getEcl(), getGames()]);
+  const tag = ecl ? buildEcl(ecl, games, CLUB_ID, CLUB_NAME)?.tags.get(matchId) : undefined;
+  if (!tag) return null;
+  return (
+    <Link href="/ecl" className="arena-card my-3 flex items-center justify-between px-3.5 py-2.5 text-xs">
+      <span>
+        <span className="mr-1.5 rounded bg-[rgba(92,200,255,0.15)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--accent-blue)]">ECL</span>
+        vs {tag.opponent.name} · game {tag.gameNo} of {tag.of}
+      </span>
+      <span className="font-semibold text-[var(--accent-blue)]">Standings →</span>
+    </Link>
   );
 }

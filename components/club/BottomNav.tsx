@@ -1,16 +1,16 @@
 "use client";
 
-import { CalendarDays, CircleUser, Gamepad2, Home, Orbit, Swords, Users } from "lucide-react";
+import { CalendarDays, CircleUser, Gamepad2, Home, Swords, Trophy, Users } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 
 const TABS = [
   { href: "/", label: "Home", icon: Home },
+  { href: "/ecl", label: "ECL", icon: Trophy },
   { href: "/games", label: "Games", icon: CalendarDays },
   { href: "/players", label: "Players", icon: Users },
   { href: "/opponents", label: "Opponents", icon: Swords },
-  { href: "/galaxy", label: "Galaxy", icon: Orbit },
   { href: "/arcade", label: "Arcade", icon: Gamepad2 },
   { href: "/me", label: "Me", icon: CircleUser },
 ];

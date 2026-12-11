@@ -11,16 +11,17 @@ type NightView = GameNight & { mvp: { playerName: string; points: number } | nul
 
 const FILTERS = [
   { key: "all", label: "All" },
+  { key: "ecl", label: "ECL" },
   { key: "gameType5", label: "Season" },
   { key: "gameType10", label: "Playoffs" },
   { key: "club_private", label: "Private" },
 ] as const;
 
-export function GamesBrowser({ nights }: { nights: NightView[] }) {
+export function GamesBrowser({ nights, eclIds = [] }: { nights: NightView[]; eclIds?: string[] }) {
   const [filter, setFilter] = useState<(typeof FILTERS)[number]["key"]>("all");
-  const visible = nights
-    .map((n) => ({ ...n, games: filter === "all" ? n.games : n.games.filter((g) => g.matchType === filter) }))
-    .filter((n) => n.games.length);
+  const ecl = new Set(eclIds);
+  const keep = (g: NightView["games"][number]) => (filter === "all" ? true : filter === "ecl" ? ecl.has(g.matchId) : g.matchType === filter);
+  const visible = nights.map((n) => ({ ...n, games: n.games.filter(keep) })).filter((n) => n.games.length);
 
   return (
     <>
@@ -82,6 +83,9 @@ export function GamesBrowser({ nights }: { nights: NightView[] }) {
                       {g.goalsFor}-{g.goalsAgainst}
                     </span>
                     <span className="min-w-0 flex-1 truncate text-sm">{g.opponentName ?? `Club ${g.opponentClubId}`}</span>
+                    {ecl.has(g.matchId) && (
+                      <span className="rounded bg-[rgba(92,200,255,0.15)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--accent-blue)]">ECL</span>
+                    )}
                     {g.source === "summary" ? (
                       <span className="rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] text-[var(--muted-fg)]">score only</span>
                     ) : (
