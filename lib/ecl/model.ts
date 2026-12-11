@@ -1,5 +1,6 @@
 import type { GameLite } from "@/lib/stats/types";
 import type { EclData, SgGroup, SgLeague, SgMatchup, SgResult, SgStanding, SgTeam } from "@/lib/ecl/sportsgamer";
+import { editDistance, rankTable, type MutualGame, type TableRow } from "@/lib/ecl/standings";
 
 // ECL fixtures are two games against the same opponent. EA marks every private game the same way,
 // so a game counts as ECL when sportsgamer reported it by its EA match id, or when it is a private
@@ -55,6 +56,34 @@ export type EclView = {
 
 export const normName = (s: string | null | undefined) => (s ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
 
+/**
+ * EA club ids for sportsgamer teams that haven't linked one there (their `eaID` is 0), keyed by
+ * sportsgamer team id. Found from our own games against them.
+ */
+export const EA_ID_OVERRIDES: Record<number, number> = {
+  7130: 25294, // Persian Pensseli, "Persian Pensselit" on EA
+};
+
+/** True when an EA club name and a sportsgamer team name are the same team, allowing a letter or two of difference. */
+export function sameTeamName(a: string | null | undefined, b: string | null | undefined): boolean {
+  const x = normName(a);
+  const y = normName(b);
+  if (!x || !y) return false;
+  if (x === y) return true;
+  if (Math.min(x.length, y.length) < 6) return false;
+  if ((x.startsWith(y) || y.startsWith(x)) && Math.abs(x.length - y.length) <= 2) return true;
+  return editDistance(x, y) <= 1;
+}
+
+function withOverrides(data: EclData): EclData {
+  const fix = (t: SgTeam): SgTeam => (t.eaId || !EA_ID_OVERRIDES[t.id] ? t : { ...t, eaId: EA_ID_OVERRIDES[t.id], eaIdNotOnSg: true });
+  return {
+    ...data,
+    groups: data.groups.map((g) => ({ ...g, teams: g.teams.map((r) => ({ ...r, team: fix(r.team) })) })),
+    matchups: data.matchups.map((m) => ({ ...m, home: fix(m.home), away: fix(m.away) })),
+  };
+}
+
 export function findUs(data: EclData, eaClubId: number, clubName: string): SgTeam | null {
   for (const g of data.groups) {
     const row = g.teams.find((t) => t.team.eaId === eaClubId) ?? g.teams.find((t) => normName(t.team.name) === normName(clubName));
@@ -78,7 +107,19 @@ export function outcomeKey(g: Pick<GameLite, "outcome" | "overtime">): "wins" | 
 // `now` defaults to when the schedule was fetched, so pages can prerender without reading the clock.
 const THEIR_SIDE = { wins: "losses", otWins: "otLosses", otLosses: "otWins", losses: "wins" } as const;
 
-export function buildEcl(data: EclData, games: GameLite[], eaClubId: number, clubName: string, now = new Date(data.fetchedAt)): EclView | null {
+/** Games inside the group that the sportsgamer table already counts, for head-to-head. */
+function countedGames(data: EclData, group: SgGroup, pts: Record<"wins" | "otWins" | "otLosses" | "losses", number>): MutualGame[] {
+  const ids = new Set(group.teams.map((t) => t.team.id));
+  return data.matchups.flatMap((m) => {
+    const r = m.result;
+    if (!r?.hasStats || !ids.has(m.home.id) || !ids.has(m.away.id) || r.goalsHome === r.goalsAway) return [];
+    const k = outcomeKey({ outcome: r.goalsHome > r.goalsAway ? "W" : "L", overtime: r.overtime });
+    return [{ a: m.home.id, b: m.away.id, pointsA: pts[k], pointsB: pts[THEIR_SIDE[k]] }];
+  });
+}
+
+export function buildEcl(raw: EclData, games: GameLite[], eaClubId: number, clubName: string, now = new Date(raw.fetchedAt)): EclView | null {
+  const data = withOverrides(raw);
   const us = findUs(data, eaClubId, clubName);
   if (!us) return null;
   const group = data.groups.find((g) => g.teams.some((t) => t.team.id === us.id))!;
@@ -115,17 +156,16 @@ export function buildEcl(data: EclData, games: GameLite[], eaClubId: number, clu
   const from = Math.min(...dates) - WINDOW_BEFORE;
   const to = Math.max(...dates, data.league.seasonEnd ? new Date(data.league.seasonEnd).getTime() : 0) + WINDOW_AFTER;
   const oppByEa = new Map<number, number>();
-  const oppByName = new Map<string, number>();
-  for (const { opponent } of byOpp.values()) {
-    if (opponent.eaId) oppByEa.set(opponent.eaId, opponent.id);
-    oppByName.set(normName(opponent.name), opponent.id);
-  }
+  for (const { opponent } of byOpp.values()) if (opponent.eaId) oppByEa.set(opponent.eaId, opponent.id);
+  // Name matching only for teams without an EA club id, so it can't take a game from a linked team.
+  const unlinked = [...byOpp.values()].map((f) => f.opponent).filter((o) => !o.eaId);
+  const byName = (name: string | null) => unlinked.find((o) => sameTeamName(o.name, name))?.id;
   const candidates = games
     .filter((g) => g.matchType === "club_private" && !used.has(g.matchId))
     .filter((g) => g.playedAt.getTime() >= from && g.playedAt.getTime() <= to)
     .sort((a, b) => a.playedAt.getTime() - b.playedAt.getTime());
   for (const g of candidates) {
-    const oppId = oppByEa.get(g.opponentClubId) ?? oppByName.get(normName(g.opponentName));
+    const oppId = oppByEa.get(g.opponentClubId) ?? byName(g.opponentName);
     if (oppId === undefined) continue;
     // A slot sportsgamer already tied to another EA game isn't open.
     const open = byOpp.get(oppId)!.matchups.find((m) => !assigned.has(m.id) && !m.result?.eaMatchId);
@@ -154,8 +194,11 @@ export function buildEcl(data: EclData, games: GameLite[], eaClubId: number, clu
   const empty = (): Record4 => ({ gp: 0, wins: 0, otWins: 0, otLosses: 0, losses: 0, points: 0, goalsFor: 0, goalsAgainst: 0 });
   const eaRecord = empty();
   const pending = empty();
-  const oppPending = new Map<number, { points: number; goalDiff: number }>();
+  const pendingGames: MutualGame[] = [];
   const pts = { wins: data.league.points.win, otWins: data.league.points.otWin, otLosses: data.league.points.otLoss, losses: data.league.points.loss };
+  const rows = new Map<number, TableRow>(
+    group.teams.map((t) => [t.team.id, { id: t.team.id, points: t.points, gp: t.gp, wins: t.wins + t.otWins, goalsFor: t.goalsFor, goalsAgainst: t.goalsAgainst }]),
+  );
   for (const f of fixtures) {
     for (const s of f.slots) {
       if (!s.game) continue;
@@ -172,27 +215,29 @@ export function buildEcl(data: EclData, games: GameLite[], eaClubId: number, clu
       pending.goalsFor += s.game.goalsFor;
       pending.goalsAgainst += s.game.goalsAgainst;
       const theirs = THEIR_SIDE[k];
-      const o = oppPending.get(f.opponent.id) ?? { points: 0, goalDiff: 0 };
-      o.points += pts[theirs];
-      o.goalDiff += s.game.goalsAgainst - s.game.goalsFor;
-      oppPending.set(f.opponent.id, o);
+      for (const [id, key, gf, ga] of [
+        [us.id, k, s.game.goalsFor, s.game.goalsAgainst],
+        [f.opponent.id, theirs, s.game.goalsAgainst, s.game.goalsFor],
+      ] as const) {
+        const r = rows.get(id);
+        if (!r) continue;
+        r.points += pts[key];
+        r.gp++;
+        if (key === "wins" || key === "otWins") r.wins++;
+        r.goalsFor += gf;
+        r.goalsAgainst += ga;
+      }
+      pendingGames.push({ a: us.id, b: f.opponent.id, pointsA: pts[k], pointsB: pts[theirs] });
     }
   }
 
   let live: EclView["live"] = null;
   let livePoints: EclView["livePoints"] = null;
   if (pending.gp > 0 && ourRow) {
-    const table = group.teams.map((t) => {
-      const extra = t.team.id === us.id
-        ? { points: pending.points, goalDiff: pending.goalsFor - pending.goalsAgainst }
-        : (oppPending.get(t.team.id) ?? { points: 0, goalDiff: 0 });
-      return { id: t.team.id, points: t.points + extra.points, goalDiff: t.goalsFor - t.goalsAgainst + extra.goalDiff };
-    });
-    const me = table.find((t) => t.id === us.id)!;
-    // Points first, then goal difference: the same order as the sportsgamer table.
-    const ahead = table.filter((t) => t.id !== us.id && (t.points > me.points || (t.points === me.points && t.goalDiff > me.goalDiff))).length;
-    live = { points: me.points, gp: ourRow.gp + pending.gp, goalDiff: me.goalDiff, position: ahead + 1 };
-    livePoints = new Map(table.map((t) => [t.id, t.points]));
+    const ranked = rankTable([...rows.values()], [...countedGames(data, group, pts), ...pendingGames]);
+    const me = rows.get(us.id)!;
+    live = { points: me.points, gp: me.gp, goalDiff: me.goalsFor - me.goalsAgainst, position: ranked.findIndex((r) => r.id === us.id) + 1 };
+    livePoints = new Map(ranked.map((r) => [r.id, r.points]));
   }
 
   const next = fixtures.find((f) => f.slots.some((s) => s.status === "scheduled" || s.status === "overdue")) ?? null;
