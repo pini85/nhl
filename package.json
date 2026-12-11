@@ -16,6 +16,7 @@
     "collect:ci": "node --import tsx scripts/collect.mts",
     "scout": "node --import tsx scripts/scout.mts",
     "discord:recap": "node --import tsx scripts/discord-recap.mts",
+    "discord:ecl": "node --import tsx scripts/discord-ecl.mts",
     "discord:test": "node --import tsx scripts/discord-test.mts",
     "discord:poll": "node --import tsx scripts/discord-poll.mts",
     "discord:message": "node --import tsx scripts/discord-message.mts",

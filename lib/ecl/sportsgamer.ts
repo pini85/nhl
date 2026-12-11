@@ -12,6 +12,8 @@ export type SgTeam = {
   group: number;
   /** EA club id; 0 when the team hasn't linked one on sportsgamer. */
   eaId: number;
+  /** Set when `eaId` comes from the app's own list, not sportsgamer: sportsgamer's EA import won't work for this team. */
+  eaIdNotOnSg?: boolean;
 };
 
 export type SgStanding = {

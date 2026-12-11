@@ -97,10 +97,27 @@ describe("buildEcl", () => {
     expect(buildEcl(await data(), [], CLUB, NAME)!.live).toBeNull();
   });
 
-  it("matches by name when the opponent has no EA id on sportsgamer", async () => {
-    const games = [priv("p1", "2026-12-10T19:40:00Z", { opponentClubId: 999, opponentName: "Persian  Pensseli" })];
+  it("knows Persian Pensseli's EA club, which isn't linked on sportsgamer", async () => {
+    const games = [priv("p1", "2026-12-10T19:40:00Z", { opponentClubId: 25294, opponentName: "Persian Pensselit" })];
     const v = buildEcl(await data(), games, CLUB, NAME)!;
-    expect(v.tags.get("p1")?.opponent.name).toBe("Persian Pensseli");
+    expect(v.tags.get("p1")?.opponent).toMatchObject({ name: "Persian Pensseli", eaId: 25294 });
+  });
+
+  it("matches by a close name when the opponent has no EA id on sportsgamer", async () => {
+    const games = [
+      priv("f1", "2026-12-20T19:40:00Z", { opponentClubId: 999, opponentName: "Fanfreluches" }),
+      priv("c1", "2026-12-21T19:40:00Z", { opponentClubId: 998, opponentName: "CZ Jdouci na smrt SK" }),
+      priv("x1", "2026-12-22T19:40:00Z", { opponentClubId: 997, opponentName: "Fan" }),
+    ];
+    const v = buildEcl(await data(), games, CLUB, NAME)!;
+    expect(v.tags.get("f1")?.opponent.name).toBe("Fanfreluche");
+    expect(v.tags.get("c1")?.opponent.name).toBe("CZ JDOUCI NA SMRT SK");
+    expect(v.tags.has("x1")).toBe(false);
+  });
+
+  it("doesn't match a linked team by name", async () => {
+    const games = [priv("n1", "2026-12-13T19:40:00Z", { opponentClubId: 12345, opponentName: "Nemezido" })];
+    expect(buildEcl(await data(), games, CLUB, NAME)!.tags.size).toBe(0);
   });
 
   it("ignores private games against teams outside the group and outside the season", async () => {

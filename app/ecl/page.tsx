@@ -100,6 +100,12 @@ async function EclContent() {
                   )}
                 </div>
                 <SlotRow slot={s} us={us} n={f.slots.indexOf(s) + 1} />
+                {(f.opponent.eaId === 0 || f.opponent.eaIdNotOnSg) && (
+                  <p className="pb-1 text-[11px] text-[var(--otl-fg)]">
+                    ⚠️ {f.opponent.name} has no EA club linked on sportsgamer, so its EA import can&apos;t pick this game (&quot;Wrong home/away&quot;).
+                    {s.game ? ` Ask them or sportsgamer support to link EA club ${s.game.opponentClubId}.` : " Ask them or sportsgamer support to link their EA club."}
+                  </p>
+                )}
               </div>
             );
           })}
