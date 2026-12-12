@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Db } from "@/db/client";
-import { discordPosts, matchClubs, matches, matchPlayers } from "@/db/schema";
+import { discordPosts, matchClubs, matches, matchPlayers, opponentSnapshots } from "@/db/schema";
 import { toClubSummary, type EaApi } from "@/lib/ea/api";
 import { toRosterMember } from "@/lib/ea/normalize";
 import type { EaMatch } from "@/lib/ea/schemas";
@@ -134,6 +134,7 @@ describe("postEclPreview", () => {
     expect(text).toContain("**Persian Pensseli**\n   them ✅ 6-2 · ✅ 3-2 OT\n   us ❌ 1-5 · ✅ 5-4 OT");
     // Scouting from EA
     expect(text).toContain("⚔️ **Head to head:** 1 game, 0-1");
+    expect(text).toContain("   Nov 20 · ❌ 3-4 · public");
     expect(text).toContain("Tale of the tape");
     expect(text).toContain("Zero Ping: them ✅ 6-1 · us 0-1 (-1)");
     expect(text).toContain("In their ECL games (1 box score): Sniper99 3G 1A");
@@ -165,6 +166,35 @@ describe("postEclPreview", () => {
     expect((await postEclPreview(deps(fail, "2026-12-13T15:05:00Z"))).status).toBe("error");
     expect(await db.select().from(discordPosts)).toEqual([]);
     expect((await postEclPreview(deps(ok(), "2026-12-13T16:05:00Z"))).status).toBe("posted");
+  });
+});
+
+describe("their stored games", () => {
+  it("adds games from older snapshots, so more clubs we both played show up", async () => {
+    // An older snapshot (EA has since dropped this game from its last 5): they beat Persian Pensselit, a club we played.
+    await db.insert(opponentSnapshots).values({
+      clubId: NEMEZIDO,
+      takenAt: new Date("2026-12-05T12:00:00Z"),
+      name: "Nemezido",
+      raw: {},
+      profile: {
+        matches: 1,
+        avg: { shots: 0, hits: 0, pim: 0, faceoffPct: 0, passPct: 0, goalsFor: 0, goalsAgainst: 0 },
+        recentGames: [
+          { matchId: "old1", playedAt: "2026-12-04T20:00:00Z", opponentClubId: 25294, opponentName: "Persian Pensselit", goalsFor: 7, goalsAgainst: 0, outcome: "W", overtime: false, dnf: "none" },
+        ],
+        humanGoalieShare: 1,
+        lineup: [],
+        platforms: {},
+        avgPlayerLevel: 0,
+        usualHourCet: null,
+      },
+    });
+    const fetch = ok();
+    await postEclPreview(deps(fetch, "2026-12-13T15:05:00Z"));
+    const text = posted(fetch).join("\n");
+    expect(text).toContain("Persian Pensselit: them ✅ 7-0 · us 1-1 (-3)");
+    expect(text).toContain("**🧭 Public clubs we've both played** (2)");
   });
 });
 
