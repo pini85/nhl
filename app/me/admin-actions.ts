@@ -3,6 +3,7 @@
 import { cookies } from "next/headers";
 import { getDb } from "@/db/client";
 import { ADMIN_PLAYER_ID } from "@/lib/config";
+import { type Lineup, type LineupResult, parseLineup, postLineup, saveHandles } from "@/lib/discord/lineup";
 import { postGameNightPoll, type PollResult } from "@/lib/discord/poll";
 import { PLAYER_COOKIE } from "@/lib/me";
 
@@ -20,4 +21,40 @@ export async function postPoll(): Promise<PollResult | { status: "forbidden" }> 
     console.error("game night poll:", e);
     return { status: "error", detail: `Database error: ${e instanceof Error ? e.message : String(e)}` };
   }
+}
+
+async function isAdmin() {
+  return (await cookies()).get(PLAYER_COOKIE)?.value === ADMIN_PLAYER_ID;
+}
+
+/** The rink picture for the lineup, so the admin sees it before posting. */
+export async function previewLineup(input: Lineup): Promise<{ status: "ok"; image: string } | { status: "error" | "forbidden"; detail?: string }> {
+  if (!(await isAdmin())) return { status: "forbidden" };
+  const lineup = parseLineup(input);
+  if (!lineup) return { status: "error", detail: "Put at least one player in the lineup." };
+  try {
+    const { lineupImage } = await import("@/lib/discord/lineupImage");
+    const img = await lineupImage(lineup);
+    return { status: "ok", image: `data:image/png;base64,${img.data.toString("base64")}` };
+  } catch (e) {
+    console.error("lineup image:", e);
+    return { status: "error", detail: `Couldn't draw the picture: ${e instanceof Error ? e.message : String(e)}` };
+  }
+}
+
+/** Posts tonight's lineup to Discord and remembers everyone's Discord name for next time. */
+export async function postLineupAction(input: Lineup): Promise<LineupResult | { status: "forbidden" }> {
+  if (!(await isAdmin())) return { status: "forbidden" };
+  const lineup = parseLineup(input);
+  if (!lineup) return { status: "error", detail: "Put at least one player in the lineup." };
+  const webhookUrl = process.env.DISCORD_WEBHOOK_URL;
+  if (!webhookUrl) return { status: "error", detail: "DISCORD_WEBHOOK_URL isn't set in Vercel. Add it, then redeploy." };
+  await saveHandles(getDb(), lineup).catch((e) => console.error("discord handles:", e));
+  // A picture that can't be drawn doesn't stop the post: the text still goes.
+  const image = await import("@/lib/discord/lineupImage")
+    .then((m) => m.lineupImage(lineup))
+    .catch((e) => (console.error("lineup image:", e), null));
+  const result = await postLineup({ webhookUrl, lineup, image });
+  if (result.detail) console.error("lineup:", result.detail);
+  return result;
 }

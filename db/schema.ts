@@ -231,3 +231,12 @@ export const arcadeKnocks = pgTable("arcade_knocks", {
   answer: text("answer"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+// Discord names for our players, set by the admin when posting tonight's lineup.
+// `handle` is shown on the lineup image; `discordId` (optional) lets the post ping them.
+export const discordHandles = pgTable("discord_handles", {
+  eaPlayerId: text("ea_player_id").primaryKey(),
+  handle: text("handle").notNull(),
+  discordId: text("discord_id"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});

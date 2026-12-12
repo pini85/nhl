@@ -1,11 +1,19 @@
-// One Discord webhook message, with no pings. With files, sent as multipart: images go as plain attachments,
+// One Discord webhook message, with no pings unless users are named in allowedMentions. With files, sent as multipart: images go as plain attachments,
 // one per message, since Discord shows a lone attachment bigger than an embed image or a side-by-side pair.
 export type ImageFile = { name: string; data: Buffer };
 
-export async function sendWebhook(url: string, content: string, files: ImageFile[] = [], fetcher: typeof fetch = fetch): Promise<void> {
+export type AllowedMentions = { parse: []; users?: string[] };
+
+export async function sendWebhook(
+  url: string,
+  content: string,
+  files: ImageFile[] = [],
+  fetcher: typeof fetch = fetch,
+  allowedMentions: AllowedMentions = { parse: [] },
+): Promise<void> {
   const payload = {
     content,
-    allowed_mentions: { parse: [] },
+    allowed_mentions: allowedMentions,
     ...(files.length ? { attachments: files.map((f, i) => ({ id: i, filename: f.name })) } : {}),
   };
   let init: RequestInit;
