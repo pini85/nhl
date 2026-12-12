@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Db } from "@/db/client";
 import { discordPosts, matches, matchPlayers } from "@/db/schema";
 import { postEclNight } from "@/lib/discord/eclNight";
+import { eclNightImages } from "@/lib/discord/eclNightImages";
 import { fetchEcl } from "@/lib/ecl/sportsgamer";
 import { ZERO } from "../helpers/builders";
 import { createTestDb } from "../helpers/db";
@@ -77,7 +78,12 @@ beforeEach(async () => {
 });
 
 const ok = () => vi.fn(async () => new Response(null, { status: 204 }));
-const deps = (fetch: ReturnType<typeof ok>, now = "2026-12-11T07:30:00Z", writeIntro?: (f: string) => Promise<string | null>) => ({
+const deps = (
+  fetch: ReturnType<typeof ok>,
+  now = "2026-12-11T07:30:00Z",
+  writeIntro?: (f: string) => Promise<string | null>,
+  renderImages?: typeof eclNightImages,
+) => ({
   db,
   now: new Date(now),
   webhookUrl: "https://discord.test/hook",
@@ -85,6 +91,7 @@ const deps = (fetch: ReturnType<typeof ok>, now = "2026-12-11T07:30:00Z", writeI
   fetch: fetch as unknown as typeof globalThis.fetch,
   loadEcl,
   writeIntro,
+  renderImages: renderImages ?? (async () => []),
 });
 const content = (fetch: ReturnType<typeof ok>) => JSON.parse((fetch.mock.calls[0] as unknown as [string, RequestInit])[1].body as string).content as string;
 
@@ -152,4 +159,20 @@ describe("postEclNight", () => {
     expect((await postEclNight(deps(ok()))).status).toBe("posted");
     expect((await db.select().from(discordPosts)).map((r) => r.nightKey)).toEqual(["ecl-night:2026-12-10"]);
   });
+});
+
+describe("ECL matchday images", () => {
+  it("posts the table and the points race after the text, one per message", async () => {
+    const fetch = ok();
+    expect((await postEclNight(deps(fetch, undefined, undefined, eclNightImages))).status).toBe("posted");
+    const bodies = fetch.mock.calls.map((c) => (c as unknown as [string, RequestInit])[1].body);
+    expect(typeof bodies[0]).toBe("string");
+    const names: string[] = [];
+    for (const form of bodies.slice(1) as FormData[]) {
+      const file = form.get("files[0]") as File;
+      names.push(file.name);
+      expect(Buffer.from(await file.arrayBuffer()).subarray(1, 4).toString()).toBe("PNG");
+    }
+    expect(names[0]).toBe("ecl-table.png");
+  }, 30_000);
 });
