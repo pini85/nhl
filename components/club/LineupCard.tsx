@@ -43,6 +43,9 @@ export function LineupCard({ roster, handles: saved }: { roster: LineupRosterPla
   const [when, setWhen] = useState(last?.when || "20:00 CET");
   const [note, setNote] = useState(last?.note ?? "");
   const [handles, setHandles] = useState<Record<string, Handle>>(() => withKnownHandles(roster, saved));
+  // Only the guys in our Discord, by default: everyone with a Discord name when the card loaded.
+  const [onDiscord] = useState(() => new Set(Object.entries(handles).filter(([, h]) => h.handle).map(([id]) => id)));
+  const [showAll, setShowAll] = useState(false);
   // The preview and the last answer belong to the lineup they were made for: any change hides them.
   const [image, setImage] = useState<{ sig: string; src: string } | null>(null);
   const [answer, setAnswer] = useState<{ sig: string; status: string; detail?: string } | null>(null);
@@ -55,6 +58,9 @@ export function LineupCard({ roster, handles: saved }: { roster: LineupRosterPla
   }, [slots, bench, when, note]);
   const result = answer?.sig === sig ? answer : null;
   const preview = image?.sig === sig ? image.src : null;
+
+  const picked = new Set([...Object.values(slots).map((p) => p.id), ...bench]);
+  const choices = showAll || onDiscord.size === 0 ? roster : roster.filter((p) => onDiscord.has(p.eaPlayerId) || picked.has(p.eaPlayerId));
 
   const inSlots = new Set(Object.values(slots).map((p) => p.id).filter((id) => id && id !== OTHER));
   const keyOf = (p: Pick) => (p.id === OTHER ? `other:${p.other.trim()}` : p.id);
@@ -86,7 +92,7 @@ export function LineupCard({ roster, handles: saved }: { roster: LineupRosterPla
     const next = emptySlots();
     const used = new Set<string>();
     for (const s of SLOTS) {
-      const p = roster.find((r) => r.position === s.ea && !used.has(r.eaPlayerId));
+      const p = choices.find((r) => r.position === s.ea && !used.has(r.eaPlayerId));
       if (p) {
         next[s.key] = { id: p.eaPlayerId, other: "" };
         used.add(p.eaPlayerId);
@@ -122,26 +128,31 @@ export function LineupCard({ roster, handles: saved }: { roster: LineupRosterPla
         <div className="absolute bottom-5 left-1/2 h-7 w-16 -translate-x-1/2 rounded-t-full border-2 border-b-0 border-[#d8323c] bg-[#9cc9f2]" aria-hidden />
         <div className="relative grid grid-cols-3 gap-2">
           {(["LW", "C", "RW"] as const).map((k) => (
-            <SlotPicker key={k} slot={k} pick={slots[k]} roster={roster} taken={inSlots} onChange={(p) => setSlots((s) => ({ ...s, [k]: p }))} />
+            <SlotPicker key={k} slot={k} pick={slots[k]} roster={choices} taken={inSlots} onChange={(p) => setSlots((s) => ({ ...s, [k]: p }))} />
           ))}
         </div>
         <div className="relative mt-10 grid grid-cols-2 gap-6 px-4">
           {(["LD", "RD"] as const).map((k) => (
-            <SlotPicker key={k} slot={k} pick={slots[k]} roster={roster} taken={inSlots} onChange={(p) => setSlots((s) => ({ ...s, [k]: p }))} />
+            <SlotPicker key={k} slot={k} pick={slots[k]} roster={choices} taken={inSlots} onChange={(p) => setSlots((s) => ({ ...s, [k]: p }))} />
           ))}
         </div>
         <div className="relative mx-auto mt-5 w-1/2">
-          <SlotPicker slot="G" pick={slots.G} roster={roster} taken={inSlots} onChange={(p) => setSlots((s) => ({ ...s, G: p }))} />
+          <SlotPicker slot="G" pick={slots.G} roster={choices} taken={inSlots} onChange={(p) => setSlots((s) => ({ ...s, G: p }))} />
         </div>
       </div>
       <div className="mt-2 flex gap-3 text-xs font-semibold text-[var(--accent-blue)]">
         <button onClick={autoFill}>Auto-fill by usual position</button>
+        {onDiscord.size > 0 && (
+          <button onClick={() => setShowAll((v) => !v)} className="text-[var(--muted-fg)]">
+            {showAll ? "Only our Discord" : "Show all players"}
+          </button>
+        )}
         <button onClick={() => (setSlots(emptySlots()), setBench([]))} className="text-[var(--muted-fg)]">Clear</button>
       </div>
 
       <h3 className="mt-4 text-sm font-semibold">Bench</h3>
       <div className="mt-1.5 flex flex-wrap gap-1.5">
-        {roster
+        {choices
           .filter((p) => !inSlots.has(p.eaPlayerId))
           .slice(0, 16)
           .map((p) => {
