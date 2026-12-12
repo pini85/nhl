@@ -118,7 +118,8 @@ async function failAttempt(db: Db, id: number) {
   if ((await bumpScoutAttempt(db, id)) >= MAX_SCOUT_ATTEMPTS) await markScoutRequest(db, id, "error");
 }
 
-async function refreshClub(
+/** Saves a fresh snapshot of one club (info, roster, recent public games). False when EA fails. */
+export async function refreshClub(
   { db, ea, now }: { db: Db; ea: EaApi; now: () => Date },
   clubId: number,
   known: ClubSummary | null,

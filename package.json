@@ -18,6 +18,7 @@
     "discord:recap": "node --import tsx scripts/discord-recap.mts",
     "discord:ecl": "node --import tsx scripts/discord-ecl.mts",
     "discord:ecl-night": "node --import tsx scripts/discord-ecl-night.mts",
+    "discord:ecl-preview": "node --import tsx scripts/discord-ecl-preview.mts",
     "discord:test": "node --import tsx scripts/discord-test.mts",
     "discord:poll": "node --import tsx scripts/discord-poll.mts",
     "discord:message": "node --import tsx scripts/discord-message.mts",
