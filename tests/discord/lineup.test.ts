@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Db } from "@/db/client";
 import { cleanDiscordId, lineupMessage, loadHandles, parseLineup, postLineup, saveHandles } from "@/lib/discord/lineup";
+import { withKnownHandles } from "@/lib/discord/lineupSlots";
 import { createTestDb } from "../helpers/db";
 
 const sample = {
@@ -63,5 +64,19 @@ describe("handles", () => {
     expect(await loadHandles(db)).toEqual({ "1273735466": { handle: "puckcontrol", discordId: "123456789012345678" } });
     await saveHandles(db, parseLineup({ slots: { C: { eaPlayerId: "1273735466", name: "puck_control", handle: "pc" } }, bench: [] })!);
     expect((await loadHandles(db))["1273735466"]).toEqual({ handle: "pc", discordId: "" });
+  });
+});
+
+describe("withKnownHandles", () => {
+  it("fills in Discord names by gamertag, but a saved one wins", () => {
+    const roster = [
+      { eaPlayerId: "1", name: "PePezki_" },
+      { eaPlayerId: "2", name: "ThePooker" },
+      { eaPlayerId: "3", name: "Nobody" },
+    ];
+    expect(withKnownHandles(roster, { "2": { handle: "pooks", discordId: "" } })).toEqual({
+      "1": { handle: "pepe2pepe", discordId: "" },
+      "2": { handle: "pooks", discordId: "" },
+    });
   });
 });

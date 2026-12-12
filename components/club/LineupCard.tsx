@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState, useTransition } from "react";
 import { postLineupAction, previewLineup } from "@/app/me/admin-actions";
 import { Button } from "@/components/ui/button";
 import type { Lineup, LineupPlayer } from "@/lib/discord/lineup";
-import { type Handle, MAX_BENCH, PUCK_DROP_TIMES, SLOTS, type SlotKey } from "@/lib/discord/lineupSlots";
+import { type Handle, MAX_BENCH, PUCK_DROP_TIMES, SLOTS, type SlotKey, withKnownHandles } from "@/lib/discord/lineupSlots";
 
 export type LineupRosterPlayer = { eaPlayerId: string; name: string; position: string };
 
@@ -42,7 +42,7 @@ export function LineupCard({ roster, handles: saved }: { roster: LineupRosterPla
   const [bench, setBench] = useState<string[]>(() => (last?.bench ?? []).filter((id) => byId.has(id)));
   const [when, setWhen] = useState(last?.when || "20:00 CET");
   const [note, setNote] = useState(last?.note ?? "");
-  const [handles, setHandles] = useState<Record<string, Handle>>(saved);
+  const [handles, setHandles] = useState<Record<string, Handle>>(() => withKnownHandles(roster, saved));
   // The preview and the last answer belong to the lineup they were made for: any change hides them.
   const [image, setImage] = useState<{ sig: string; src: string } | null>(null);
   const [answer, setAnswer] = useState<{ sig: string; status: string; detail?: string } | null>(null);
