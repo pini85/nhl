@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { LineupCard } from "@/components/club/LineupCard";
 import { MomentCards } from "@/components/club/MomentCards";
 import { MyNight } from "@/components/club/MyNight";
 import { Onboarding } from "@/components/club/Onboarding";
@@ -8,6 +9,8 @@ import { PickerToggle, RosterPicker } from "@/components/club/RosterPicker";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ADMIN_PLAYER_ID, CLUB_ID } from "@/lib/config";
 import { getExtraStats, getGames, getOurLines } from "@/lib/data/club";
+import { getDb } from "@/db/client";
+import { type Handle, loadHandles } from "@/lib/discord/lineup";
 import { getMe, requestTime } from "@/lib/me-server";
 import { activeStreaks, lastNight, rosterChoices } from "@/lib/stats/personal";
 
@@ -30,6 +33,9 @@ async function MeContent() {
   const onboarding = <Onboarding needed={me.kind === "unset"} main={main} rest={rest} />;
 
   if (me.kind === "player") {
+    const admin = me.playerId === ADMIN_PLAYER_ID;
+    // Only the admin's page reads Discord names; a database hiccup just leaves them blank.
+    const handles: Record<string, Handle> = admin ? await loadHandles(getDb()).catch(() => ({})) : {};
     return (
       <>
         {onboarding}
@@ -38,7 +44,12 @@ async function MeContent() {
           you
           top={
             <>
-              {me.playerId === ADMIN_PLAYER_ID && <PollButton />}
+              {admin && (
+                <>
+                  <PollButton />
+                  <LineupCard roster={[...main, ...rest].map(({ eaPlayerId, name, position }) => ({ eaPlayerId, name, position }))} handles={handles} />
+                </>
+              )}
               <MomentCards onlyMine title="Your moments" />
               <MyNight night={lastNight(lines, games, me.playerId, CLUB_ID)} streaks={activeStreaks(lines, games, me.playerId, now)} />
             </>
