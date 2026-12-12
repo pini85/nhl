@@ -10,6 +10,8 @@ import { ECL_LEAGUE_ID, fetchEcl, type EclData } from "@/lib/ecl/sportsgamer";
 import { allGames } from "@/lib/queries/club";
 import type { GameNight } from "@/lib/stats/nights";
 import type { GameLite, PlayerLine } from "@/lib/stats/types";
+import type { EclChartFacts } from "@/lib/discord/eclNightImages";
+import { sendWebhook, type ImageFile } from "@/lib/discord/webhook";
 
 const KEY = "ecl-night:";
 const DISCORD_LIMIT = 2000;
@@ -260,6 +262,8 @@ export type EclNightDeps = {
   fetch?: typeof fetch;
   loadEcl?: () => Promise<EclData>;
   writeIntro?: (facts: string) => Promise<string | null>;
+  /** Draws the PNGs to attach after the text; defaults to the table movement and the points race. */
+  renderImages?: (facts: EclChartFacts) => Promise<ImageFile[]>;
 };
 
 export type EclNightResult = {
@@ -287,23 +291,28 @@ export async function postEclNight(deps: EclNightDeps): Promise<EclNightResult> 
   const claimed = await db.insert(discordPosts).values({ nightKey: key }).onConflictDoNothing().returning();
   if (!claimed.length) return { status: "nothing" };
 
+  let sent = 0;
   try {
     const ids = night.games.map((g) => g.matchId);
     const lines = (await db.select().from(matchPlayers).where(inArray(matchPlayers.matchId, ids))) as unknown as PlayerLine[];
     const facts = eclNightFacts(view, night, lines, deps.siteUrl)!;
     const intro = deps.writeIntro ? await deps.writeIntro(eclFactsForWriter(facts)) : null;
-    const res = await (deps.fetch ?? fetch)(deps.webhookUrl, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        content: eclNightMessage(facts, intro),
-        allowed_mentions: { parse: [] },
-      }),
+    await sendWebhook(deps.webhookUrl, eclNightMessage(facts, intro), [], deps.fetch);
+    sent++;
+    // The pictures after the words, one per message. A picture that can't be drawn is skipped, not an error.
+    const images = await (async () => {
+      const mod = await import("@/lib/discord/eclNightImages");
+      const chart = mod.eclChartFacts(view, data, night);
+      return chart ? (deps.renderImages ?? mod.eclNightImages)(chart) : [];
+    })().catch((e) => {
+      console.log(`ecl-night: images failed (${e instanceof Error ? e.message : e})`);
+      return [];
     });
-    if (!res.ok) throw new Error(`Discord answered ${res.status}: ${await res.text().catch(() => "")}`);
+    for (const image of images) await sendWebhook(deps.webhookUrl, "", [image], deps.fetch);
     return { status: "posted", nightKey: night.key };
   } catch (e) {
-    await db.delete(discordPosts).where(inArray(discordPosts.nightKey, [key]));
+    // Released for another try, unless the text is already in the channel (no repeats).
+    if (!sent) await db.delete(discordPosts).where(inArray(discordPosts.nightKey, [key]));
     return {
       status: "error",
       nightKey: night.key,
