@@ -1,6 +1,8 @@
 // The ECL game day preview: on a day with an ECL fixture, a scouting post in the afternoon (from 16:00
 // Amsterdam) about tonight's opponent: the table and what's at stake, their ECL results, the ECL teams we
 // both played, and from EA their form, style, danger men and the public clubs we both played.
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { eq } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { discordPosts, matchClubs } from "@/db/schema";
@@ -26,6 +28,16 @@ const DISCORD_LIMIT = 2000;
 const TZ = "Europe/Amsterdam";
 /** The preview goes out from this hour (Amsterdam) on game day, until the first game starts. */
 export const PREVIEW_HOUR = 16;
+/** The closer under the preview, with the hype clip. */
+export const HYPE_CAPTION = "🔥🏒 **Let's go Drop Drop Droooooop!** 🏒🔥";
+
+type Attachment = { name: string; data: Buffer; type?: string };
+
+/** The hype clip in assets/discord (kept under Discord's 10 MB upload limit for unboosted servers). */
+async function defaultHypeVideo(): Promise<Attachment | null> {
+  const data = await readFile(join(process.cwd(), "assets/discord/ecl-hype.mp4")).catch(() => null);
+  return data ? { name: "ecl-hype.mp4", data, type: "video/mp4" } : null;
+}
 
 const dayFmt = new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" });
 const hourFmt = new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", hourCycle: "h23" });
@@ -532,13 +544,15 @@ export type EclPreviewDeps = {
   writeIntro?: (facts: string) => Promise<string | null>;
   /** Draws the PNGs to attach; defaults to the matchup and table images. */
   renderImages?: (facts: EclPreviewFacts) => Promise<{ name: string; data: Buffer }[]>;
+  /** The clip posted last with the hype line; defaults to assets/discord/ecl-hype.mp4. */
+  hypeVideo?: () => Promise<Attachment | null>;
 };
 
 /**
  * One webhook message; with files, sent as multipart. Images go as plain attachments, one per message:
  * Discord shows a lone attachment bigger than an embed image or a side-by-side pair.
  */
-async function sendMessage(deps: EclPreviewDeps, content: string, files: { name: string; data: Buffer }[] = []) {
+async function sendMessage(deps: EclPreviewDeps, content: string, files: Attachment[] = []) {
   const payload = {
     content,
     allowed_mentions: { parse: [] },
@@ -548,7 +562,7 @@ async function sendMessage(deps: EclPreviewDeps, content: string, files: { name:
   if (files.length) {
     const form = new FormData();
     form.append("payload_json", JSON.stringify(payload));
-    files.forEach((f, i) => form.append(`files[${i}]`, new Blob([new Uint8Array(f.data)], { type: "image/png" }), f.name));
+    files.forEach((f, i) => form.append(`files[${i}]`, new Blob([new Uint8Array(f.data)], { type: f.type ?? "image/png" }), f.name));
     init = { method: "POST", body: form };
   } else init = { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) };
   const res = await (deps.fetch ?? fetch)(deps.webhookUrl, init);
@@ -631,6 +645,13 @@ export async function postEclPreview(deps: EclPreviewDeps): Promise<EclPreviewRe
     for (const image of images) {
       await sendMessage(deps, "", [image]);
       sent++;
+    }
+    // Last, the hype clip. A bonus: if it's missing or Discord refuses it, the preview still counts as posted.
+    try {
+      const video = await (deps.hypeVideo ?? defaultHypeVideo)();
+      await sendMessage(deps, HYPE_CAPTION, video ? [video] : []);
+    } catch (e) {
+      console.log(`ecl-preview: hype video failed (${e instanceof Error ? e.message : e})`);
     }
     return { status: "posted", key };
   } catch (e) {

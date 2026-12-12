@@ -5,7 +5,7 @@ import { discordPosts, matchClubs, matches, matchPlayers, opponentSnapshots } fr
 import { toClubSummary, type EaApi } from "@/lib/ea/api";
 import { toRosterMember } from "@/lib/ea/normalize";
 import type { EaMatch } from "@/lib/ea/schemas";
-import { boxScoreLeaders, postEclPreview } from "@/lib/discord/eclPreview";
+import { boxScoreLeaders, HYPE_CAPTION, postEclPreview } from "@/lib/discord/eclPreview";
 import { fetchEcl } from "@/lib/ecl/sportsgamer";
 import { ZERO } from "../helpers/builders";
 import { createTestDb } from "../helpers/db";
@@ -113,6 +113,7 @@ const deps = (fetch: ReturnType<typeof ok>, now: string, extra: Partial<Paramete
   loadEcl,
   ea: fakeEa(),
   renderImages: async () => [],
+  hypeVideo: async () => null,
   ...extra,
 });
 const posted = (fetch: ReturnType<typeof ok>) =>
@@ -169,6 +170,26 @@ describe("postEclPreview", () => {
   });
 });
 
+describe("hype video", () => {
+  it("closes the preview with the clip and the hype line", async () => {
+    const fetch = ok();
+    const r = await postEclPreview(deps(fetch, "2026-12-13T15:05:00Z", { hypeVideo: undefined })); // the real clip
+    expect(r.status).toBe("posted");
+    const last = (fetch.mock.calls.at(-1) as unknown as [string, RequestInit])[1].body as FormData;
+    expect(JSON.parse(last.get("payload_json") as string)).toMatchObject({ content: HYPE_CAPTION, attachments: [{ id: 0, filename: "ecl-hype.mp4" }] });
+    const file = last.get("files[0]") as File;
+    expect(file.type).toBe("video/mp4");
+    expect(file.size).toBeLessThan(10 * 1024 * 1024); // Discord's upload limit on an unboosted server
+  });
+
+  it("still counts as posted when Discord refuses the clip", async () => {
+    const fetch = vi.fn(async (_url: string, init: RequestInit) => new Response(null, { status: init.body instanceof FormData ? 413 : 204 }));
+    const video = async () => ({ name: "ecl-hype.mp4", data: Buffer.from("x"), type: "video/mp4" });
+    const r = await postEclPreview(deps(fetch as unknown as ReturnType<typeof ok>, "2026-12-13T15:05:00Z", { hypeVideo: video }));
+    expect(r.status).toBe("posted");
+  });
+});
+
 describe("their stored games", () => {
   it("adds games from older snapshots, so more clubs we both played show up", async () => {
     // An older snapshot (EA has since dropped this game from its last 5): they beat Persian Pensselit, a club we played.
@@ -209,7 +230,9 @@ describe("preview images", () => {
     const forms = bodies.filter((b): b is FormData => b instanceof FormData);
     expect(text.join("\n")).toContain("ECL GAME DAY");
     expect(text.join("\n")).not.toContain("Tale of the tape"); // drawn in the image instead
-    expect(bodies.indexOf(forms[0])).toBe(text.length); // images come after all the text
+    expect(bodies.indexOf(forms[0])).toBe(text.length - 1); // images come after all the text but the hype line
+    expect(text.at(-1)).toBe(HYPE_CAPTION);
+    expect(bodies.at(-1)).toBe(bodies.find((b) => typeof b === "string" && b.includes("Droooooop")));
     const names: string[] = [];
     for (const form of forms) {
       const file = form.get("files[0]") as File;
