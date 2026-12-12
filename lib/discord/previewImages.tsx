@@ -245,7 +245,7 @@ export async function matchupImage(f: EclPreviewFacts): Promise<Buffer | null> {
         {/* Form */}
         {formH ? (
           <div style={{ display: "flex", flexDirection: "column", marginTop: 24 }}>
-            <Eyebrow>Last 10 · oldest to newest</Eyebrow>
+            <Eyebrow>{`Last ${Math.max(s.recent.length, s.ourRecent.length)} · oldest to newest`}</Eyebrow>
             {s.ourRecent.length ? <FormStrip label="Us" color={C.us} games={s.ourRecent} /> : null}
             {s.recent.length ? <FormStrip label={f.opponent.abbreviation || initials(oppName)} color={C.them} games={s.recent} /> : null}
           </div>

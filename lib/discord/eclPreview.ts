@@ -15,7 +15,8 @@ import { buildEcl, sameTeamName, type EclFixture, type EclSlot, type EclView } f
 import { ECL_LEAGUE_ID, fetchEcl, type EclData, type SgMatchup, type SgResult, type SgStanding, type SgTeam } from "@/lib/ecl/sportsgamer";
 import type { OpponentProfile, RecentClubGame } from "@/lib/opponents/profile";
 import { allGames } from "@/lib/queries/club";
-import { latestOpponentSnapshot, opponentLines, type OpponentSnapshot } from "@/lib/queries/opponents";
+import { opponentLines, opponentSnapshotsOf, type OpponentSnapshot } from "@/lib/queries/opponents";
+import { gameKindOf } from "@/lib/stats/gameKinds";
 import { clubTotals, commonOpponents, dangerousPlayers, headToHead, ourAverages, playStyle, type StyleAverages } from "@/lib/stats/opponents";
 import type { GameLite, PlayerLine } from "@/lib/stats/types";
 import { getDivision } from "@/lib/divisions";
@@ -182,6 +183,8 @@ export type ScoutFacts = {
   division: string | null;
   allTime: { wins: number; losses: number; otl: number; winPct: number } | null;
   h2h: { gp: number; wins: number; losses: number; otLosses: number; goalsFor: number; goalsAgainst: number; last: GameLite } | null;
+  /** Every game we've played against them, newest first. */
+  h2hGames: { playedAt: Date; score: Score; kind: "ecl" | "public" | "private" }[];
   form: { games: number; wins: number; losses: number; otLosses: number; gfPerGame: number; gaPerGame: number; streak: string } | null;
   /** Per-game comparison: shown values, raw values for bars, and who's better. */
   tape: { label: string; them: string; us: string; a: number; b: number; better: "them" | "us" | null }[];
@@ -287,12 +290,19 @@ export function scoutFacts(input: {
   ourGames: GameLite[];
   ourStyle: StyleAverages | null;
   theirLinesVsUs: PlayerLine[];
+  /** Their games from older stored snapshots, added to the newest one's (EA only returns the last 5). */
+  storedGames?: RecentClubGame[];
+  /** Match ids of our ECL games, to label the head-to-head games. */
+  eclMatchIds?: ReadonlySet<string>;
 }): ScoutFacts {
   const { clubId, snapshot } = input;
   const profile = snapshot?.profile ?? null;
   const vs = headToHead(input.ourGames.filter((g) => g.opponentClubId === clubId))[0] ?? null;
   const totals = snapshot ? clubTotals(snapshot) : null;
-  const recent = profile?.recentGames ?? [];
+  // Their known public games: the newest snapshot plus older ones we kept, once each, newest first.
+  const byId = new Map<string, RecentClubGame>();
+  for (const g of [...(profile?.recentGames ?? []), ...(input.storedGames ?? [])]) if (!byId.has(g.matchId)) byId.set(g.matchId, g);
+  const recent = [...byId.values()].sort((a, b) => b.playedAt.localeCompare(a.playedAt));
 
   const ourH2H = headToHead(input.ourGames);
   const common = commonOpponents(recent, ourH2H, CLUB_ID);
@@ -319,6 +329,11 @@ export function scoutFacts(input: {
     h2h: vs
       ? { gp: vs.gp, wins: vs.wins, losses: vs.losses, otLosses: vs.otLosses, goalsFor: vs.goalsFor, goalsAgainst: vs.goalsAgainst, last: vs.games[0] }
       : null,
+    h2hGames: (vs?.games ?? []).map((g) => ({
+      playedAt: g.playedAt,
+      score: { gf: g.goalsFor, ga: g.goalsAgainst, ot: g.overtime },
+      kind: gameKindOf(g, input.eclMatchIds ?? new Set()),
+    })),
     form: form(recent),
     recent: recent.slice(0, 10).map((g) => ({ gf: g.goalsFor, ga: g.goalsAgainst, ot: g.overtime })),
     ourRecent: [...input.ourGames]
@@ -444,6 +459,12 @@ export function eclPreviewMessages(f: EclPreviewFacts, intro: string | null = nu
       const l = s.h2h.last;
       intel.push(
         `⚔️ **Head to head:** ${plural(s.h2h.gp, "game")}, ${wl(s.h2h)} (goals ${s.h2h.goalsFor}-${s.h2h.goalsAgainst}). Last time: ${scoreText({ gf: l.goalsFor, ga: l.goalsAgainst, ot: l.overtime })} on ${shortDate.format(l.playedAt)}`,
+      );
+      const KIND = { ecl: "ECL", public: "public", private: "scrim" } as const;
+      const shown = s.h2hGames.slice(0, 8);
+      intel.push(
+        ...shown.map((g) => `   ${shortDate.format(g.playedAt)} · ${scoreText(g.score)} · ${KIND[g.kind]}`),
+        ...(s.h2hGames.length > shown.length ? [`   +${s.h2hGames.length - shown.length} older`] : []),
       );
     } else intel.push(`⚔️ **Head to head:** first time we meet them.`);
     if (s.form) {
@@ -579,10 +600,12 @@ export async function postEclPreview(deps: EclPreviewDeps): Promise<EclPreviewRe
           if (g) groupEa.add(g.opponentClubId);
         }
         const clubRows = await db.select().from(matchClubs);
-        const [snapshot, theirLines] = await Promise.all([latestOpponentSnapshot(db, eaId), opponentLines(db, eaId)]);
+        const [snapshots, theirLines] = await Promise.all([opponentSnapshotsOf(db, eaId), opponentLines(db, eaId)]);
         scout = scoutFacts({
           clubId: eaId,
-          snapshot,
+          snapshot: snapshots[0] ?? null,
+          storedGames: snapshots.slice(1).flatMap((x) => x.profile?.recentGames ?? []),
+          eclMatchIds: new Set(view.tags.keys()),
           privateGames: priv?.ok ? priv.data : [],
           eclClubIds: groupEa,
           ourGames: games,

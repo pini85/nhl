@@ -16,6 +16,11 @@ export async function latestOpponentSnapshot(db: Db, clubId: number): Promise<Op
   return row ?? null;
 }
 
+/** Every stored snapshot of a club, newest first (the collector keeps the last few). */
+export async function opponentSnapshotsOf(db: Db, clubId: number): Promise<OpponentSnapshot[]> {
+  return db.select().from(opponentSnapshots).where(eq(opponentSnapshots.clubId, clubId)).orderBy(desc(opponentSnapshots.takenAt), desc(opponentSnapshots.id));
+}
+
 export async function scoutedClubs(
   db: Db,
 ): Promise<{ clubId: number; name: string; crestAssetId: string | null; division: number | null; takenAt: Date }[]> {
