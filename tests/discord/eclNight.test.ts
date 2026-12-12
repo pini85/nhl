@@ -120,6 +120,15 @@ describe("postEclNight", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it("only posts on the morning right after, not later that day or the day after", async () => {
+    const fetch = ok();
+    expect(await postEclNight(deps(fetch, "2026-12-11T11:30:00Z"))).toEqual({ status: "nothing" }); // 12:30 Amsterdam
+    expect(await postEclNight(deps(fetch, "2026-12-11T17:05:00Z"))).toEqual({ status: "nothing" }); // evening
+    expect(await postEclNight(deps(fetch, "2026-12-12T07:30:00Z"))).toEqual({ status: "nothing" }); // the next morning
+    expect(fetch).not.toHaveBeenCalled();
+    expect(await db.select().from(discordPosts)).toEqual([]);
+  });
+
   it("stays quiet after a night without ECL games", async () => {
     await db.delete(matches);
     await insertGame({ id: "s1", at: "2026-12-10T20:00:00Z", gf: 3, ga: 2, ot: false, opp: 3715 });

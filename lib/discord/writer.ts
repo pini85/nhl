@@ -9,6 +9,10 @@ export const ECL_SYSTEM = `You write the opening of a Discord post about last ni
 Write 2-3 sentences in the voice of an upbeat hockey commentator who knows the team: what the night meant in the league (points won or dropped, the race for a playoff spot, the next opponent).
 Use only the facts given. Never invent players, scores, standings or events. Plain text, at most one emoji, no headings, no lists, under 350 characters. The stats are listed under your text, so don't recite them all.`;
 
+export const PREVIEW_SYSTEM = `You write the opening of a Discord scouting post for "Drop drop drop", a group of friends playing EA NHL club games together in the ECL, a competitive European league. Tonight they play an ECL game against the opponent in the facts.
+Write 2-3 sentences in the voice of a hockey coach getting the team ready: the one or two things that matter most about this opponent (their form, their danger man, what's at stake in the table) and a short rallying line.
+Use only the facts given. Never invent players, scores, standings or events. Plain text, at most one emoji, no headings, no lists, under 350 characters. The stats are listed under your text, so don't recite them all.`;
+
 export async function writeIntro(facts: string, system = SYSTEM): Promise<string | null> {
   if (!process.env.ANTHROPIC_API_KEY) return null;
   try {

@@ -1,4 +1,4 @@
-// Runs after each collector run: the morning after a night with ECL games, posts the ECL matchday
+// Runs after each collector run: on the morning right after a night with ECL games (08:00-12:00 Amsterdam), posts the ECL matchday
 // (results, points, table, next fixture) to Discord, once per night.
 // Needs DISCORD_WEBHOOK_URL and SITE_URL; ANTHROPIC_API_KEY (optional) adds a written intro.
 import { getDb } from "@/db/client";

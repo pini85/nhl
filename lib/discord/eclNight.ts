@@ -14,6 +14,18 @@ import type { GameLite, PlayerLine } from "@/lib/stats/types";
 const KEY = "ecl-night:";
 const DISCORD_LIMIT = 2000;
 const TZ = "Europe/Amsterdam";
+/** The post goes out only on the morning right after the ECL night, before this hour (Amsterdam). */
+const MORNING_END = 12;
+
+const dayFmt = new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" });
+const hourFmt = new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", hourCycle: "h23" });
+
+/** True only on the morning after the night: the night started yesterday and it's before noon today. */
+export function isMorningAfter(night: GameNight, now: Date): boolean {
+  const first = night.games.at(-1)!.playedAt;
+  const yesterday = new Date(now.getTime() - 24 * 3_600_000);
+  return dayFmt.format(first) === dayFmt.format(yesterday) && Number(hourFmt.format(now)) < MORNING_END;
+}
 
 const dateFmt = new Intl.DateTimeFormat("en-US", {
   timeZone: TZ,
@@ -263,7 +275,8 @@ export async function postEclNight(deps: EclNightDeps): Promise<EclNightResult> 
     (await db.select({ key: discordPosts.nightKey }).from(discordPosts)).flatMap((r) => (r.key.startsWith(KEY) ? [r.key.slice(KEY.length)] : [])),
   );
   const night = nightToPost(games, now, posted, deps.postHour);
-  if (!night) return { status: "nothing" };
+  // Only the morning right after the night: a missed morning is skipped, not posted later in the day.
+  if (!night || !isMorningAfter(night, now)) return { status: "nothing" };
 
   const data = await (deps.loadEcl ?? (() => fetchEcl(ECL_LEAGUE_ID, deps.fetch)))();
   const view = buildEcl({ ...data, fetchedAt: now.toISOString() }, games, CLUB_ID, CLUB_NAME, now);

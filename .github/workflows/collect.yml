@@ -1,6 +1,7 @@
 name: collect
 # Saves new EA games every ~10 minutes during game hours (18:00-03:00 Amsterdam). One morning
-# check per hour 08:00-11:00 posts last night's Discord recap. Other hours touch nothing.
+# check per hour 08:00-11:00 posts last night's Discord recap, and one per hour 16:00-18:00 posts the
+# ECL game day preview on ECL days. Other hours touch nothing.
 # GitHub's cron drops most runs, so the chain keeps itself going all day: each run waits
 # (8 minutes in the evening, otherwise until :05 past the next hour) and starts the next one.
 # The hourly cron only restarts the chain if it ever breaks.
@@ -22,7 +23,7 @@ permissions:
   actions: write
   contents: read
 jobs:
-  # Decides from the Amsterdam clock alone (no database): "evening", "recap" or "off".
+  # Decides from the Amsterdam clock alone (no database): "evening", "recap", "preview" or "off".
   gate:
     runs-on: ubuntu-latest
     outputs:
@@ -35,6 +36,7 @@ jobs:
           h=$(TZ=Europe/Amsterdam date +%-H)
           if [ "$h" -ge 18 ] || [ "$h" -lt 3 ]; then mode=evening
           elif [ "$h" -ge 8 ] && [ "$h" -lt 11 ]; then mode=recap
+          elif [ "$h" -ge 16 ]; then mode=preview
           else mode=off; fi
           case "$FORCED_MODE" in evening|recap) mode="$FORCED_MODE" ;; esac
           echo "Amsterdam hour $h: $mode"
@@ -92,11 +94,21 @@ jobs:
           SITE_URL: ${{ secrets.SITE_URL }}
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-      # After a night with ECL games, an ECL matchday post too (results, points, table, next fixture). Same time as the recap.
+      # Only the morning after a night with ECL games (08:00-12:00 Amsterdam): an ECL matchday post (results, points, table, next fixture).
       - name: Discord ECL matchday
         if: always()
         continue-on-error: true
         run: pnpm discord:ecl-night
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SITE_URL: ${{ secrets.SITE_URL }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      # ECL game day: from 16:00 Amsterdam until the first game, a scouting preview of tonight's opponent. Never blocks collecting.
+      - name: Discord ECL preview
+        if: always()
+        continue-on-error: true
+        run: pnpm discord:ecl-preview
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           SITE_URL: ${{ secrets.SITE_URL }}
