@@ -14,15 +14,16 @@ export const PUCK_DROP_TIMES = ["19:30 CET", "20:00 CET", "20:30 CET", "21:00 CE
 /** A player's Discord name (shown on the picture) and user id (to ping them). */
 export type Handle = { handle: string; discordId: string };
 
-// Discord names from the server's member list, by gamertag (lowercase). Used until the admin saves one in the card.
+// Discord usernames from the server's member list, by gamertag (lowercase). Used until the admin saves one in the card.
 export const KNOWN_HANDLES: Record<string, string> = {
   puck_control: "puck_control",
-  thepooker: "ThePooker",
-  kai_fretwell18: "kai_fretwell18",
+  thepooker: "thepooker",
+  kai_fretwell18: "hiyababes",
   mike_v_75: "mike_v_75",
-  liengutten: "Liengutten",
-  "popomasta-smb": "Popomasta-SMB",
+  liengutten: "liengutten",
+  "popomasta-smb": "quentinb1221",
   pepezki_: "pepe2pepe",
+  davidhallaert: "davidhallaert",
 };
 
 /** Saved Discord names, with the known ones filled in for roster players who have none yet. */
