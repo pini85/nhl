@@ -48,7 +48,12 @@ const sniper = { playername: "Sniper99", position: "center", skgoals: 3, skassis
 const wall = { playername: "BrickWall", position: "goalie", skgoals: 0, skassists: 0, glsaves: 28, glshots: 30, playerLevel: 40 };
 
 function fakeEa(): EaApi {
-  const pub = [eaGame("p1", "2026-12-12T20:00:00Z", NEMEZIDO, ZERO_PING, 6, 1, { a: sniper, g: wall })];
+  // Their last 10 public games: the newest against Zero Ping (a club we played too), the rest against strangers.
+  const scores = [[3, 2], [1, 4], [5, 1], [2, 3], [4, 0], [3, 1], [2, 5], [6, 3], [4, 2]];
+  const pub = [
+    eaGame("p1", "2026-12-12T20:00:00Z", NEMEZIDO, ZERO_PING, 6, 1, { a: sniper, g: wall }),
+    ...scores.map(([gf, ga], i) => eaGame(`p${i + 2}`, `2026-12-0${9 - i}T20:00:00Z`, NEMEZIDO, 9000 + i, gf, ga, { a: sniper, g: wall })),
+  ];
   const priv = [eaGame("e1", "2026-12-09T20:00:00Z", NEMEZIDO, BAAAH, 4, 2, { a: sniper, g: wall })];
   const season = { wins: 120, losses: 60, otl: 10, currentDivision: 2, goals: 700, goalsAgainst: 500, totalGames: 190 };
   return {
@@ -107,6 +112,7 @@ const deps = (fetch: ReturnType<typeof ok>, now: string, extra: Partial<Paramete
   fetch: fetch as unknown as typeof globalThis.fetch,
   loadEcl,
   ea: fakeEa(),
+  renderImages: async () => [],
   ...extra,
 });
 const posted = (fetch: ReturnType<typeof ok>) =>
@@ -160,6 +166,31 @@ describe("postEclPreview", () => {
     expect(await db.select().from(discordPosts)).toEqual([]);
     expect((await postEclPreview(deps(ok(), "2026-12-13T16:05:00Z"))).status).toBe("posted");
   });
+});
+
+describe("preview images", () => {
+  it("posts the matchup and table images after the text, one per message", async () => {
+    const fetch = ok();
+    const { previewImages } = await import("@/lib/discord/previewImages");
+    const r = await postEclPreview(deps(fetch, "2026-12-13T15:05:00Z", { renderImages: previewImages }));
+    expect(r.status).toBe("posted");
+    const bodies = fetch.mock.calls.map((c) => (c as unknown as [string, RequestInit])[1].body);
+    const text = bodies.filter((b) => typeof b === "string").map((b) => JSON.parse(b as string).content as string);
+    const forms = bodies.filter((b): b is FormData => b instanceof FormData);
+    expect(text.join("\n")).toContain("ECL GAME DAY");
+    expect(text.join("\n")).not.toContain("Tale of the tape"); // drawn in the image instead
+    expect(bodies.indexOf(forms[0])).toBe(text.length); // images come after all the text
+    const names: string[] = [];
+    for (const form of forms) {
+      const file = form.get("files[0]") as File;
+      names.push(file.name);
+      const bytes = Buffer.from(await file.arrayBuffer());
+      expect(bytes.subarray(1, 4).toString()).toBe("PNG");
+      if (process.env.PREVIEW_OUT) (await import("node:fs")).writeFileSync(`${process.env.PREVIEW_OUT}/${file.name}`, bytes);
+    }
+    expect(names).toEqual(["matchup.png", "table.png"]);
+    if (process.env.PREVIEW_OUT) (await import("node:fs")).writeFileSync(`${process.env.PREVIEW_OUT}/msgs.json`, JSON.stringify(text));
+  }, 30_000);
 });
 
 describe("boxScoreLeaders", () => {

@@ -183,7 +183,11 @@ export type ScoutFacts = {
   allTime: { wins: number; losses: number; otl: number; winPct: number } | null;
   h2h: { gp: number; wins: number; losses: number; otLosses: number; goalsFor: number; goalsAgainst: number; last: GameLite } | null;
   form: { games: number; wins: number; losses: number; otLosses: number; gfPerGame: number; gaPerGame: number; streak: string } | null;
-  tape: { label: string; them: string; us: string; better: "them" | "us" | null }[];
+  /** Per-game comparison: shown values, raw values for bars, and who's better. */
+  tape: { label: string; them: string; us: string; a: number; b: number; better: "them" | "us" | null }[];
+  /** Last 10 results, newest first: theirs (public games) and ours (all games). */
+  recent: Score[];
+  ourRecent: Score[];
   style: string[];
   goalieShare: number | null;
   usualHour: number | null;
@@ -260,7 +264,7 @@ function tape(t: OpponentProfile["avg"], u: StyleAverages): ScoutFacts["tape"] {
     const a = show(them);
     const b = show(us);
     const better = a === b ? null : (them > us) === higherIsBetter ? "them" : "us";
-    return { label, them: a, us: b, better } as const;
+    return { label, them: a, us: b, a: them, b: us, better } as const;
   };
   return [
     row("Goals for", t.goalsFor, u.goalsFor, one, true),
@@ -316,6 +320,11 @@ export function scoutFacts(input: {
       ? { gp: vs.gp, wins: vs.wins, losses: vs.losses, otLosses: vs.otLosses, goalsFor: vs.goalsFor, goalsAgainst: vs.goalsAgainst, last: vs.games[0] }
       : null,
     form: form(recent),
+    recent: recent.slice(0, 10).map((g) => ({ gf: g.goalsFor, ga: g.goalsAgainst, ot: g.overtime })),
+    ourRecent: [...input.ourGames]
+      .sort((a, b) => b.playedAt.getTime() - a.playedAt.getTime())
+      .slice(0, 10)
+      .map((g) => ({ gf: g.goalsFor, ga: g.goalsAgainst, ot: g.overtime })),
     tape: profile && input.ourStyle ? tape(profile.avg, input.ourStyle) : [],
     style: profile && input.ourStyle ? playStyle(profile, input.ourStyle) : [],
     goalieShare: profile ? profile.humanGoalieShare : null,
@@ -398,7 +407,7 @@ function tapeBlock(rows: ScoutFacts["tape"], name: string): string {
 }
 
 /** The preview as one or more Discord messages, each within Discord's limit. */
-export function eclPreviewMessages(f: EclPreviewFacts, intro: string | null = null): string[] {
+export function eclPreviewMessages(f: EclPreviewFacts, intro: string | null = null, opts: { tapeImage?: boolean } = {}): string[] {
   const opp = escapeMd(f.opponent.name);
   const when = f.games.map((g) => `${g.time} (game ${g.gameNo}/${g.of}, ${g.home ? "home" : "away"})`).join(" & ");
   const head = [`🚨 **ECL GAME DAY · tonight vs ${opp}**`, `🕢 ${when} · Amsterdam time`];
@@ -449,7 +458,8 @@ export function eclPreviewMessages(f: EclPreviewFacts, intro: string | null = nu
     if (habits.length) intel.push(`🎨 **Style:** ${habits.join(" · ")}`);
     sections.push(intel);
 
-    if (s.tape.length) sections.push([`**📏 Tale of the tape** (per game, ◀ = better)`, tapeBlock(s.tape, (f.opponent.abbreviation || f.opponent.name).slice(0, 8))]);
+    // The matchup image draws the same comparison as bars; the text table is the fallback.
+    if (s.tape.length && !opts.tapeImage) sections.push([`**📏 Tale of the tape** (per game, ◀ = better)`, tapeBlock(s.tape, (f.opponent.abbreviation || f.opponent.name).slice(0, 8))]);
 
     if (s.shared.length && s.sharedTotal) {
       const edge =
@@ -499,7 +509,30 @@ export type EclPreviewDeps = {
   fetch?: typeof fetch;
   loadEcl?: () => Promise<EclData>;
   writeIntro?: (facts: string) => Promise<string | null>;
+  /** Draws the PNGs to attach; defaults to the matchup and table images. */
+  renderImages?: (facts: EclPreviewFacts) => Promise<{ name: string; data: Buffer }[]>;
 };
+
+/**
+ * One webhook message; with files, sent as multipart. Images go as plain attachments, one per message:
+ * Discord shows a lone attachment bigger than an embed image or a side-by-side pair.
+ */
+async function sendMessage(deps: EclPreviewDeps, content: string, files: { name: string; data: Buffer }[] = []) {
+  const payload = {
+    content,
+    allowed_mentions: { parse: [] },
+    ...(files.length ? { attachments: files.map((f, i) => ({ id: i, filename: f.name })) } : {}),
+  };
+  let init: RequestInit;
+  if (files.length) {
+    const form = new FormData();
+    form.append("payload_json", JSON.stringify(payload));
+    files.forEach((f, i) => form.append(`files[${i}]`, new Blob([new Uint8Array(f.data)], { type: "image/png" }), f.name));
+    init = { method: "POST", body: form };
+  } else init = { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) };
+  const res = await (deps.fetch ?? fetch)(deps.webhookUrl, init);
+  if (!res.ok) throw new Error(`Discord answered ${res.status}: ${await res.text().catch(() => "")}`);
+}
 
 export type EclPreviewResult = { status: "posted" | "nothing" | "error"; key?: string; error?: string };
 
@@ -563,13 +596,17 @@ export async function postEclPreview(deps: EclPreviewDeps): Promise<EclPreviewRe
 
     const facts = eclPreviewFacts(view, data, today, scout, deps.siteUrl);
     const intro = deps.writeIntro ? await deps.writeIntro(previewFactsForWriter(facts)) : null;
-    for (const content of eclPreviewMessages(facts, intro)) {
-      const res = await (deps.fetch ?? fetch)(deps.webhookUrl, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ content, allowed_mentions: { parse: [] } }),
-      });
-      if (!res.ok) throw new Error(`Discord answered ${res.status}: ${await res.text().catch(() => "")}`);
+    const images = await (deps.renderImages ?? (async (x: EclPreviewFacts) => (await import("@/lib/discord/previewImages")).previewImages(x)))(facts).catch(
+      () => [],
+    );
+    const messages = eclPreviewMessages(facts, intro, { tapeImage: images.some((i) => i.name === "matchup.png") });
+    for (const content of messages) {
+      await sendMessage(deps, content);
+      sent++;
+    }
+    // The pictures after the words: the matchup card, then the table.
+    for (const image of images) {
+      await sendMessage(deps, "", [image]);
       sent++;
     }
     return { status: "posted", key };
