@@ -67,10 +67,10 @@ export function ArLab() {
       setStatus(kind === "webxr" ? "searching" : "playing");
       setScale(0);
     });
-    const common = { host: host.current!, onStatus: setStatus, onView: setView, best: r.readBest() };
+    const common = { host: host.current!, overlay: overlay.current!, onStatus: setStatus, onView: setView, best: r.readBest() };
     try {
       if (kind === "webxr") {
-        handle.current = await r.startWebXR({ ...common, overlay: overlay.current!, onEnd: finish });
+        handle.current = await r.startWebXR({ ...common, onEnd: finish });
       } else {
         const h = await r.startCamera({ ...common, video: video.current! });
         handle.current = h;
@@ -113,7 +113,8 @@ export function ArLab() {
       <div className={running ? "fixed inset-0 z-[60] overflow-hidden bg-[#03060d] select-none" : "hidden"}>
         <video ref={video} playsInline muted className={running === "camera" && !noCamera ? "absolute inset-0 h-full w-full object-cover" : "hidden"} />
         <div ref={host} className="absolute inset-0" />
-        <div ref={overlay} className="pointer-events-none absolute inset-0 text-white">
+        {/* The overlay is the touch surface for the stick in both modes (and the WebXR DOM overlay). */}
+        <div ref={overlay} className="absolute inset-0 touch-none text-white" style={{ touchAction: "none" }}>
           {running && (
             <Hud
               kind={running}
