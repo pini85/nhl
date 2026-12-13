@@ -14,11 +14,12 @@ beforeEach(async () => {
 
 const now = new Date("2026-10-23T08:30:00Z");
 const ok = () => vi.fn(async () => new Response(null, { status: 204 }));
+const noImages = async () => [];
 
 describe("postNightRecap", () => {
   it("posts last night once, with the link and no pings", async () => {
     const fetch = ok();
-    const deps = { db, now, webhookUrl: "https://discord.test/hook", siteUrl: "https://site.test", fetch, writeIntro: async () => "Big night." };
+    const deps = { db, now, webhookUrl: "https://discord.test/hook", siteUrl: "https://site.test", fetch, writeIntro: async () => "Big night.", renderImages: noImages };
     expect(await postNightRecap(deps)).toEqual({ status: "posted", nightKey: "2026-10-22" });
     const body = JSON.parse((fetch.mock.calls[0] as unknown as [string, RequestInit])[1].body as string);
     expect(body.content).toContain("https://site.test/nights/2026-10-22");
@@ -31,7 +32,7 @@ describe("postNightRecap", () => {
 
   it("tries again next run when Discord fails", async () => {
     const fail = vi.fn(async () => new Response("nope", { status: 500 }));
-    const deps = { db, now, webhookUrl: "https://discord.test/hook", siteUrl: "https://site.test" };
+    const deps = { db, now, webhookUrl: "https://discord.test/hook", siteUrl: "https://site.test", renderImages: noImages };
     expect((await postNightRecap({ ...deps, fetch: fail })).status).toBe("error");
     expect(await db.select().from(discordPosts)).toEqual([]);
     expect((await postNightRecap({ ...deps, fetch: ok() })).status).toBe("posted");
@@ -50,5 +51,34 @@ describe("postSample", () => {
 });
 
 function postNightRecapSample(fetch: ReturnType<typeof ok>) {
-  return postSample({ db, webhookUrl: "https://discord.test/hook", siteUrl: "https://site.test", fetch });
+  return postSample({ db, webhookUrl: "https://discord.test/hook", siteUrl: "https://site.test", fetch, renderImages: noImages });
 }
+
+describe("recap images", () => {
+  it("posts the night card and the players chart after the text, one per message", async () => {
+    const fetch = ok();
+    const r = await postNightRecap({ db, now, webhookUrl: "https://discord.test/hook", siteUrl: "https://site.test", fetch });
+    expect(r.status).toBe("posted");
+    const bodies = fetch.mock.calls.map((c) => (c as unknown as [string, RequestInit])[1].body);
+    expect(typeof bodies[0]).toBe("string");
+    const names: string[] = [];
+    for (const form of bodies.slice(1) as FormData[]) {
+      const file = form.get("files[0]") as File;
+      names.push(file.name);
+      expect(Buffer.from(await file.arrayBuffer()).subarray(1, 4).toString()).toBe("PNG");
+      expect(JSON.parse(form.get("payload_json") as string).allowed_mentions).toEqual({ parse: [] });
+    }
+    expect(names).toEqual(["night.png", "players.png"]);
+  }, 30_000);
+
+  it("still posts the text, and keeps it posted, when the images fail", async () => {
+    const fetch = ok();
+    const renderImages = async () => {
+      throw new Error("no fonts");
+    };
+    const deps = { db, now, webhookUrl: "https://discord.test/hook", siteUrl: "https://site.test", fetch, renderImages };
+    expect((await postNightRecap(deps)).status).toBe("posted");
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(await postNightRecap(deps)).toEqual({ status: "nothing" });
+  });
+});

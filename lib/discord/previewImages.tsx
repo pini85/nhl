@@ -8,8 +8,8 @@ import { ImageResponse } from "next/og";
 import type { EclPreviewFacts, Score } from "@/lib/discord/eclPreview";
 import { CLUB_NAME } from "@/lib/config";
 
-const W = 1200;
-const C = {
+export const W = 1200;
+export const C = {
   bg: "radial-gradient(120% 70% at 50% 0%, #12305a 0%, #070b14 70%)",
   text: "#e8f1ff",
   muted: "#7f95b5",
@@ -23,7 +23,7 @@ const C = {
 };
 
 let assets: Promise<{ fonts: { name: string; data: Buffer; weight: 400 | 700 | 900; style: "normal" }[]; logo: string | null }> | undefined;
-function loadAssets() {
+export function loadAssets() {
   assets ??= (async () => {
     const font = (file: string) => readFile(join(process.cwd(), "assets/fonts", file));
     const [regular, bold, black] = await Promise.all([font("Geist-Regular.ttf"), font("Geist-Bold.ttf"), font("Geist-Black.ttf")]);
@@ -42,13 +42,13 @@ function loadAssets() {
   return assets;
 }
 
-async function png(node: React.ReactElement, height: number): Promise<Buffer> {
+export async function png(node: React.ReactElement, height: number): Promise<Buffer> {
   const { fonts } = await loadAssets();
   const res = new ImageResponse(node, { width: W, height, fonts });
   return Buffer.from(await res.arrayBuffer());
 }
 
-const frame = (height: number, children: React.ReactNode) => (
+export const frame = (height: number, children: React.ReactNode) => (
   <div
     style={{
       width: W,
@@ -66,7 +66,7 @@ const frame = (height: number, children: React.ReactNode) => (
   </div>
 );
 
-const Eyebrow = ({ children, color = C.muted }: { children: React.ReactNode; color?: string }) => (
+export const Eyebrow = ({ children, color = C.muted }: { children: React.ReactNode; color?: string }) => (
   <div style={{ display: "flex", fontSize: 22, fontWeight: 700, letterSpacing: 4, color, textTransform: "uppercase" }}>{children}</div>
 );
 
@@ -284,7 +284,7 @@ export async function matchupImage(f: EclPreviewFacts): Promise<Buffer | null> {
   );
 }
 
-const ordinal = (n: number) => {
+export const ordinal = (n: number) => {
   const teen = n % 100 >= 11 && n % 100 <= 13;
   return `${n}${teen ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th")}`;
 };
