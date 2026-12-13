@@ -21,6 +21,7 @@ export type Handle = {
 };
 type Common = {
   host: HTMLElement;
+  overlay: HTMLElement; // full-screen layer over the scene: buttons, and the touch surface for the stick
   onStatus: (s: Status) => void;
   onView: (v: View) => void;
   best: number | null;
@@ -108,6 +109,61 @@ function rayToIce(ray: THREE.Ray, rink: RinkModel): V2 | null {
   return { x: local.x, z: local.z };
 }
 
+/**
+ * Finger on the screen moves the blade. Plain DOM pointer events on the overlay, in both modes: in
+ * WebXR, Chrome on Android delivers these to the DOM overlay reliably, while the XR touch input's
+ * ray does not keep following a moving finger. The ray is cast again every frame while the finger
+ * is down, so the blade stays under the finger as the phone moves too.
+ */
+function fingerDrag(el: HTMLElement, rink: RinkModel, drill: DrillState, camera: () => THREE.Camera | null, enabled: () => boolean) {
+  const rc = new THREE.Raycaster();
+  const ndc = new THREE.Vector2();
+  let pointer: number | null = null;
+  const read = (e: PointerEvent) => {
+    const r = el.getBoundingClientRect();
+    ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  };
+  const aim = () => {
+    const cam = camera();
+    if (pointer === null || !cam || !enabled()) return;
+    rc.setFromCamera(ndc, cam);
+    const t = rayToIce(rc.ray, rink);
+    if (t) drill.target = t;
+  };
+  const down = (e: PointerEvent) => {
+    if ((e.target as HTMLElement | null)?.closest("button,a")) return;
+    pointer = e.pointerId;
+    try {
+      el.setPointerCapture(e.pointerId);
+    } catch {}
+    read(e);
+    aim();
+  };
+  const move = (e: PointerEvent) => {
+    if (e.pointerId !== pointer) return;
+    read(e);
+    aim();
+  };
+  const up = (e: PointerEvent) => {
+    if (e.pointerId !== pointer) return;
+    pointer = null;
+    drill.target = null;
+  };
+  el.addEventListener("pointerdown", down);
+  el.addEventListener("pointermove", move);
+  el.addEventListener("pointerup", up);
+  el.addEventListener("pointercancel", up);
+  return {
+    update: aim,
+    stop: () => {
+      el.removeEventListener("pointerdown", down);
+      el.removeEventListener("pointermove", move);
+      el.removeEventListener("pointerup", up);
+      el.removeEventListener("pointercancel", up);
+    },
+  };
+}
+
 // ---------- WebXR ----------
 
 export async function webxrSupported(): Promise<boolean> {
@@ -118,7 +174,7 @@ export async function webxrSupported(): Promise<boolean> {
   }
 }
 
-export async function startWebXR(o: Common & { overlay: HTMLElement; onEnd: () => void }): Promise<Handle> {
+export async function startWebXR(o: Common & { onEnd: () => void }): Promise<Handle> {
   const xr = navigator.xr;
   if (!xr) throw new Error("WebXR is not available");
   const session = await xr.requestSession("immersive-ar", {
@@ -150,7 +206,6 @@ export async function startWebXR(o: Common & { overlay: HTMLElement; onEnd: () =
   };
   setStatus("searching");
 
-  let active: XRInputSource | null = null;
   const camPos = new THREE.Vector3();
   const onSelect = () => {
     if (placed || !reticle.visible) return;
@@ -163,22 +218,21 @@ export async function startWebXR(o: Common & { overlay: HTMLElement; onEnd: () =
     placed = true;
     setStatus("playing");
   };
-  const onStart = (e: XRInputSourceEvent) => {
-    if (placed) active = e.inputSource;
-  };
-  const onEndSel = (e: XRInputSourceEvent) => {
-    if (e.inputSource === active) {
-      active = null;
-      drill.target = null;
-    }
-  };
-  // Taps on our buttons (DOM overlay) should not also place the rink or move the stick.
+  // Taps on our buttons (DOM overlay) should not also place the rink.
   const blockButtons = (e: Event) => {
     if ((e.target as HTMLElement | null)?.closest("button,a")) e.preventDefault();
   };
   session.addEventListener("select", onSelect);
-  session.addEventListener("selectstart", onStart);
-  session.addEventListener("selectend", onEndSel);
+  const drag = fingerDrag(
+    o.overlay,
+    rink,
+    drill,
+    () => {
+      const c = renderer.xr.getCamera();
+      return c.cameras[0] ?? c; // the phone's single view, with this frame's pose and projection
+    },
+    () => placed,
+  );
   o.overlay.addEventListener("beforexrselect", blockButtons);
 
   let stopped = false;
@@ -186,14 +240,13 @@ export async function startWebXR(o: Common & { overlay: HTMLElement; onEnd: () =
     if (stopped) return;
     stopped = true;
     o.overlay.removeEventListener("beforexrselect", blockButtons);
+    drag.stop();
     hitSource?.cancel();
     w.dispose();
     o.onEnd();
   };
   session.addEventListener("end", cleanup);
 
-  const ray = new THREE.Ray();
-  const q = new THREE.Quaternion();
   let prev = 0;
   renderer.setAnimationLoop((now, frame) => {
     const dt = prev ? (now - prev) / 1000 : 0;
@@ -207,17 +260,8 @@ export async function startWebXR(o: Common & { overlay: HTMLElement; onEnd: () =
         if (pose) reticle.matrix.fromArray(pose.transform.matrix);
         setStatus(pose ? "place" : "searching");
       }
-      if (placed && active) {
-        const pose = frame.getPose(active.targetRaySpace, ref);
-        if (pose) {
-          const { position: p, orientation: r } = pose.transform;
-          ray.origin.set(p.x, p.y, p.z);
-          ray.direction.set(0, 0, -1).applyQuaternion(q.set(r.x, r.y, r.z, r.w));
-          const t = rayToIce(ray, rink);
-          if (t) drill.target = t;
-        }
-      }
     }
+    if (placed) drag.update();
     if (placed) w.tick(now, dt, o.onView);
     renderer.render(scene, w.camera);
   });
@@ -229,7 +273,6 @@ export async function startWebXR(o: Common & { overlay: HTMLElement; onEnd: () =
     reset: () => resetPuck(drill),
     replace: () => {
       placed = false;
-      active = null;
       drill.target = null;
       rink.root.visible = false;
       setStatus("searching");
@@ -293,41 +336,14 @@ export async function startCamera(o: Common & { video: HTMLVideoElement }): Prom
   };
   window.addEventListener("deviceorientation", onOrient);
 
-  // Finger on the ice moves the blade.
-  const el = renderer.domElement;
-  const rc = new THREE.Raycaster();
-  const ndc = new THREE.Vector2();
-  let pointer: number | null = null;
-  const aim = (e: PointerEvent) => {
-    const r = el.getBoundingClientRect();
-    ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
-    rc.setFromCamera(ndc, camera);
-    const t = rayToIce(rc.ray, rink);
-    if (t) drill.target = t;
-  };
-  const down = (e: PointerEvent) => {
-    pointer = e.pointerId;
-    el.setPointerCapture(e.pointerId);
-    aim(e);
-  };
-  const move = (e: PointerEvent) => {
-    if (e.pointerId === pointer) aim(e);
-  };
-  const up = (e: PointerEvent) => {
-    if (e.pointerId !== pointer) return;
-    pointer = null;
-    drill.target = null;
-  };
-  el.addEventListener("pointerdown", down);
-  el.addEventListener("pointermove", move);
-  el.addEventListener("pointerup", up);
-  el.addEventListener("pointercancel", up);
+  const drag = fingerDrag(o.overlay, rink, drill, () => camera, () => true);
 
   let prev = 0;
   renderer.setAnimationLoop((now) => {
     const dt = prev ? (now - prev) / 1000 : 0;
     prev = now;
     if (!gotMotion) camera.lookAt(rink.root.position);
+    drag.update();
     w.tick(now, dt, o.onView);
     renderer.render(w.scene, camera);
   });
@@ -336,6 +352,7 @@ export async function startCamera(o: Common & { video: HTMLVideoElement }): Prom
     hasCamera: !!stream,
     stop: () => {
       window.removeEventListener("deviceorientation", onOrient);
+      drag.stop();
       stream?.getTracks().forEach((t) => t.stop());
       o.video.srcObject = null;
       w.dispose();
