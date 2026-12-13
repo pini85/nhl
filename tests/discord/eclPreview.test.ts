@@ -127,20 +127,22 @@ describe("postEclPreview", () => {
     const msgs = posted(fetch);
     for (const m of msgs) expect(m.length).toBeLessThanOrEqual(2000);
     const text = msgs.join("\n\n");
-    expect(text).toContain("🚨 **ECL GAME DAY · tonight vs Nemezido**");
-    expect(text).toContain("20:30 (game 1/2, away) & 21:00 (game 2/2, home)");
-    expect(text).toMatch(/`\s*2\.` Nemezido · 6 pts/);
-    expect(text).toContain("Sweep them in regulation");
-    expect(text).toContain("vs Persian Pensseli: ✅ 6-2 · ✅ 3-2 OT");
-    expect(text).toContain("**Persian Pensseli**\n   them ✅ 6-2 · ✅ 3-2 OT\n   us ❌ 1-5 · ✅ 5-4 OT");
+    expect(text).toContain("🚨 **ECL GAME DAY: Drop drop drop vs Nemezido**");
+    expect(text).toContain("Game 1 at **20:30** (away) · Game 2 at **21:00** (home)");
+    expect(text).toMatch(/🔸 \*\*2nd\*\* · Nemezido · 6 pts from \d+ games?/);
+    expect(text).toMatch(/🔹 \*\*\d+\w\w\*\* · \*\*Drop drop drop\*\* · \d+ pts from \d+ games?/);
+    expect(text).toContain("We win both games in regulation");
+    expect(text).toContain("vs Persian Pensseli: ✅ 6-2, ✅ 3-2 OT");
+    expect(text).toContain("**Persian Pensseli**\n   they: ✅ 6-2, ✅ 3-2 OT\n   we: ❌ 1-5, ✅ 5-4 OT");
     // Scouting from EA
-    expect(text).toContain("⚔️ **Head to head:** 1 game, 0-1");
+    expect(text).toContain("⚔️ **Against us:** 1 game, we're 0-1");
     expect(text).toContain("   Nov 20 · ❌ 3-4 · public");
     expect(text).toContain("Tale of the tape");
-    expect(text).toContain("Zero Ping: them ✅ 6-1 · us 0-1 (-1)");
-    expect(text).toContain("In their ECL games (1 box score): Sniper99 3G 1A");
-    expect(text).toContain("🧤 BrickWall in net: .933 sv% in ECL games");
-    expect(text).toContain("Hurt us before: Sniper99 2G 1A in 1");
+    expect(text).toContain("**Zero Ping** · they: ✅ 6-1 · we: 0-1 (goal diff -1)");
+    expect(text).toContain("In their ECL games (1 box score):\n• **Sniper99** (C): 3G 1A in 1 game");
+    expect(text).toContain("• 🧤 **BrickWall** (G): .933 save %");
+    expect(text).toContain("Scored against us before:\n• **Sniper99** (C): 2G 1A in 1 game");
+    expect(text).toContain("• Main goalie: **BrickWall** (G), .781 save %");
     expect(text).toContain("<https://site.test/clubs/275>");
 
     expect((await postEclPreview(deps(fetch, "2026-12-13T16:05:00Z"))).status).toBe("nothing");
@@ -214,7 +216,7 @@ describe("their stored games", () => {
     const fetch = ok();
     await postEclPreview(deps(fetch, "2026-12-13T15:05:00Z"));
     const text = posted(fetch).join("\n");
-    expect(text).toContain("Persian Pensselit: them ✅ 7-0 · us 1-1 (-3)");
+    expect(text).toContain("**Persian Pensselit** · they: ✅ 7-0 · we: 1-1 (goal diff -3)");
     expect(text).toContain("**🧭 Public clubs we've both played** (2)");
   });
 });
@@ -251,6 +253,6 @@ describe("boxScoreLeaders", () => {
     const games = [eaGame("a", "2026-12-01T20:00:00Z", NEMEZIDO, BAAAH, 4, 2, { a: sniper }), eaGame("b", "2026-12-02T20:00:00Z", NEMEZIDO, ZERO_PING, 9, 0, { a: sniper })];
     const r = boxScoreLeaders(games, NEMEZIDO, new Set([BAAAH]));
     expect(r.games).toBe(1);
-    expect(r.scorers).toEqual([{ name: "Sniper99", gp: 1, goals: 3, assists: 1 }]);
+    expect(r.scorers).toEqual([{ name: "Sniper99", position: "C", gp: 1, goals: 3, assists: 1 }]);
   });
 });

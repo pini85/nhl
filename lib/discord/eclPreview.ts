@@ -53,6 +53,19 @@ const one = (n: number) => n.toFixed(1);
 const pct = (n: number) => `${Math.round(n * 100)}%`;
 const signed = (n: number) => (n > 0 ? `+${n}` : String(n));
 
+/** EA's position names, short, as hockey people say them. */
+const POS: Record<string, string> = { center: "C", leftWing: "LW", rightWing: "RW", defenseMen: "D", defense: "D", goalie: "G" };
+export const posShort = (p: string | null | undefined) => (p ? (POS[p] ?? null) : null);
+
+/** The position a player played most, from a tally of EA position names. */
+function mostPlayed(tally: Map<string, number> | undefined): string | null {
+  if (!tally) return null;
+  let best: string | null = null;
+  for (const [pos, n] of tally) if (posShort(pos) && (best === null || n > tally.get(best)!)) best = pos;
+  return posShort(best);
+}
+const count = (tally: Map<string, number>, key: string) => tally.set(key, (tally.get(key) ?? 0) + 1);
+
 // ---------- which fixture is today ----------
 
 export type TodayFixture = { fixture: EclFixture; slots: EclSlot[] };
@@ -120,8 +133,8 @@ export type EclPreviewFacts = {
   table: ReturnType<typeof liveTable>;
   playoffTeams: number;
   points: { win: number; otWin: number; otLoss: number; loss: number };
-  us: { position: number; points: number };
-  them: { position: number; points: number; row: SgStanding | null };
+  us: { position: number; points: number; gp: number; row: SgStanding | null };
+  them: { position: number; points: number; gp: number; row: SgStanding | null };
   /** Where a regulation sweep would take each side (the other gets nothing). */
   sweep: { us: { points: number; position: number }; them: { points: number; position: number } } | null;
   theirEcl: { team: SgTeam; scores: Score[] }[];
@@ -176,8 +189,8 @@ export function eclPreviewFacts(view: EclView, data: EclData, today: TodayFixtur
     table,
     playoffTeams: view.league.playoffTeams,
     points: pts,
-    us: { position: usPos + 1, points: table[usPos]?.points ?? 0 },
-    them: { position: themPos + 1, points: table[themPos]?.points ?? 0, row: view.group.teams.find((t) => t.team.id === opp.id) ?? null },
+    us: { position: usPos + 1, points: table[usPos]?.points ?? 0, gp: table[usPos]?.gp ?? 0, row: view.group.teams.find((t) => t.team.id === view.us.id) ?? null },
+    them: { position: themPos + 1, points: table[themPos]?.points ?? 0, gp: table[themPos]?.gp ?? 0, row: view.group.teams.find((t) => t.team.id === opp.id) ?? null },
     sweep,
     theirEcl: [...theirs.values()],
     common,
@@ -211,12 +224,13 @@ export type ScoutFacts = {
   shared: { name: string; them: Score[]; us: { gp: number; wins: number; losses: number; otLosses: number; goalsFor: number; goalsAgainst: number } }[];
   sharedTotal: { clubs: number; them: { wins: number; losses: number }; us: { wins: number; losses: number } } | null;
   /** Their scorers in their private games against other ECL group teams (EA box scores). */
-  eclScorers: { name: string; gp: number; goals: number; assists: number }[];
+  /** `position` is short (C, LW, RW, D, G): the one they played most. */
+  eclScorers: { name: string; position: string | null; gp: number; goals: number; assists: number }[];
   eclGoalie: { name: string; gp: number; saves: number; shots: number } | null;
   eclBoxGames: number;
   /** Their players with points against us, from our own games. */
-  vsUs: { name: string; gp: number; goals: number; assists: number }[];
-  leaders: { label: string; name: string; value: string }[];
+  vsUs: { name: string; position: string | null; gp: number; goals: number; assists: number }[];
+  leaders: { label: string; name: string; position: string | null; value: string }[];
 };
 
 type Bag = Record<string, unknown>;
@@ -229,6 +243,7 @@ export function boxScoreLeaders(games: EaMatch[], clubId: number, against: Set<n
     return key in m.clubs && opp && against.has(Number(opp));
   });
   const skaters = new Map<string, { name: string; gp: number; goals: number; assists: number }>();
+  const positions = new Map<string, Map<string, number>>();
   const goalies = new Map<string, { name: string; gp: number; saves: number; shots: number }>();
   for (const m of ecl) {
     for (const [id, p] of Object.entries(m.players[key] ?? {}) as [string, Bag][]) {
@@ -241,13 +256,16 @@ export function boxScoreLeaders(games: EaMatch[], clubId: number, against: Set<n
         goalies.set(id, g);
       }
       const s = skaters.get(id) ?? { name, gp: 0, goals: 0, assists: 0 };
+      if (!positions.has(id)) positions.set(id, new Map());
+      count(positions.get(id)!, String(p.position ?? ""));
       s.gp++;
       s.goals += toInt(p.skgoals);
       s.assists += toInt(p.skassists);
       skaters.set(id, s);
     }
   }
-  const scorers = [...skaters.values()]
+  const scorers = [...skaters.entries()]
+    .map(([id, s]) => ({ name: s.name, position: mostPlayed(positions.get(id)), gp: s.gp, goals: s.goals, assists: s.assists }))
     .filter((s) => s.goals + s.assists > 0)
     .sort((a, b) => b.goals + b.assists - (a.goals + a.assists) || b.goals - a.goals)
     .slice(0, 3);
@@ -332,6 +350,14 @@ export function scoutFacts(input: {
 
   const box = boxScoreLeaders(input.privateGames, clubId, input.eclClubIds);
   const leaders = careerLeaders(snapshot?.members ?? null);
+  // Their positions against us, by name; else the roster's favorite position.
+  const posVsUs = new Map<string, Map<string, number>>();
+  for (const l of input.theirLinesVsUs) {
+    if (l.clubId !== clubId) continue;
+    if (!posVsUs.has(l.playerName)) posVsUs.set(l.playerName, new Map());
+    count(posVsUs.get(l.playerName)!, l.position);
+  }
+  const rosterPos = new Map((snapshot?.members ?? []).map((m) => [m.name, posShort(m.position)]));
 
   return {
     clubId,
@@ -368,29 +394,33 @@ export function scoutFacts(input: {
     eclScorers: box.scorers,
     eclGoalie: box.goalie,
     eclBoxGames: box.games,
-    vsUs: dangerousPlayers(input.theirLinesVsUs, clubId).slice(0, 3),
+    vsUs: dangerousPlayers(input.theirLinesVsUs, clubId)
+      .slice(0, 3)
+      .map((p) => ({ name: p.name, position: mostPlayed(posVsUs.get(p.name)) ?? rosterPos.get(p.name) ?? null, gp: p.gp, goals: p.goals, assists: p.assists })),
     leaders,
   };
 }
 
-/** Career leaders on their roster: points, goals, and the goalie with most games. */
+/** Career leaders on their roster: points per game, goals, hits, and the goalie with most games. */
 function careerLeaders(members: RosterMember[] | null): ScoutFacts["leaders"] {
   const list = (members ?? []).filter((m) => m.gp > 0);
   const out: ScoutFacts["leaders"] = [];
+  const add = (label: string, m: RosterMember, value: string) => out.push({ label, name: m.name, position: posShort(m.position), value });
   const ppg = list.filter((m) => m.gp >= 10).sort((a, b) => b.points / b.gp - a.points / a.gp)[0];
-  if (ppg) out.push({ label: "Pts/GP", name: ppg.name, value: (ppg.points / ppg.gp).toFixed(2) });
+  if (ppg) add("Points per game", ppg, (ppg.points / ppg.gp).toFixed(2));
   const goals = [...list].sort((a, b) => b.goals - a.goals)[0];
-  if (goals?.goals) out.push({ label: "Goals", name: goals.name, value: String(goals.goals) });
+  if (goals?.goals) add("Goals", goals, String(goals.goals));
   const hits = [...list].sort((a, b) => toInt(b.raw.skhits) - toInt(a.raw.skhits))[0];
-  if (hits && toInt(hits.raw.skhits)) out.push({ label: "Hits", name: hits.name, value: String(toInt(hits.raw.skhits)) });
+  if (hits && toInt(hits.raw.skhits)) add("Hits", hits, String(toInt(hits.raw.skhits)));
   const goalie = (members ?? []).filter((m) => toInt(m.raw.glgp) > 0).sort((a, b) => toInt(b.raw.glgp) - toInt(a.raw.glgp))[0];
-  if (goalie) out.push({ label: "Goalie", name: goalie.name, value: `${toNum(goalie.raw.glsavepct).toFixed(3).replace(/^0/, "")} sv%` });
+  // A goalie is a goalie here, whatever his favorite position says.
+  if (goalie) out.push({ label: "Main goalie", name: goalie.name, position: "G", value: `${toNum(goalie.raw.glsavepct).toFixed(3).replace(/^0/, "")} save %` });
   return out;
 }
 
 // ---------- the messages ----------
 
-const scores = (list: Score[]) => list.map(scoreText).join(" · ");
+const scores = (list: Score[]) => list.map(scoreText).join(", ");
 const wl = (r: { wins: number; losses: number; otLosses?: number }) => `${r.wins}-${r.losses}${r.otLosses ? `-${r.otLosses}` : ""}`;
 
 /** Plain-text facts for the AI writer. */
@@ -398,31 +428,34 @@ export function previewFactsForWriter(f: EclPreviewFacts): string {
   const s = f.scout;
   return [
     `ECL game day: tonight ${plural(f.games.length, "game")} vs ${f.opponent.name} at ${f.games.map((g) => g.time).join(" and ")} (Amsterdam). Points: regulation win 3, OT win 2, OT loss 1.`,
-    `Table: we're ${ordinal(f.us.position)} with ${f.us.points} pts, they're ${ordinal(f.them.position)} with ${f.them.points} pts; top ${f.playoffTeams} make the playoffs`,
+    `Table: we're ${ordinal(f.us.position)} with ${f.us.points} pts from ${plural(f.us.gp, "game")}, they're ${ordinal(f.them.position)} with ${f.them.points} pts from ${plural(f.them.gp, "game")}${new Set(f.table.map((r) => r.gp)).size > 1 ? " (teams have played different numbers of games)" : ""}; top ${f.playoffTeams} make the playoffs`,
     f.sweep ? `A regulation sweep takes us to ${f.sweep.us.points} pts (${ordinal(f.sweep.us.position)}); if they sweep they go to ${f.sweep.them.points} pts` : null,
     f.theirEcl.length ? `Their ECL results: ${f.theirEcl.map((t) => `vs ${t.team.name} ${t.scores.map((x) => `${x.gf}-${x.ga}${x.ot ? " OT" : ""}`).join(", ")}`).join("; ")}` : "They haven't played an ECL game yet",
     ...f.common.map((c) => `Both played ${c.team.name} in ECL: they ${c.them.map((x) => `${x.gf}-${x.ga}`).join(", ")}, we ${c.us.map((x) => `${x.gf}-${x.ga}`).join(", ")}`),
     s?.h2h ? `Our history vs them: ${s.h2h.gp} games, ${wl(s.h2h)}, goals ${s.h2h.goalsFor}-${s.h2h.goalsAgainst}` : "We've never played them",
     s?.form ? `Their last ${s.form.games} public games: ${wl(s.form)}, ${one(s.form.gfPerGame)} goals for and ${one(s.form.gaPerGame)} against per game` : null,
     s?.style.length ? `Their style: ${s.style.join(", ")}` : null,
-    s?.eclScorers.length ? `Their top scorers in ECL games: ${s.eclScorers.map((p) => `${p.name} ${p.goals}G ${p.assists}A`).join(", ")}` : null,
+    s?.eclScorers.length ? `Their top scorers in ECL games: ${s.eclScorers.map((p) => `${p.name}${p.position ? ` (${p.position})` : ""} ${p.goals}G ${p.assists}A`).join(", ")}` : null,
     s?.sharedTotal ? `Against ${s.sharedTotal.clubs} public clubs we've both played: they're ${wl(s.sharedTotal.them)}, we're ${wl(s.sharedTotal.us)}` : null,
   ]
     .filter(Boolean)
     .join("\n");
 }
 
+/** "6 pts from 2 games (2W 0L, goals 8-3)": the record only when sportsgamer's row counts the same games. */
+function standingText(points: number, gp: number, row: SgStanding | null): string {
+  const rec = row && row.gp === gp && gp ? ` (${row.wins + row.otWins}W ${row.losses + row.otLosses}L, goals ${row.goalsFor}-${row.goalsAgainst})` : "";
+  return `${points} pts from ${plural(gp, "game")}${rec}`;
+}
+
+/** Us and them in the table, higher first. */
 function tableLines(f: EclPreviewFacts): string[] {
-  const rows = f.table.map((r, i) => ({ ...r, pos: i + 1 }));
-  const keep = new Set([f.us.position, f.them.position]);
-  const out: string[] = [];
-  for (const r of rows) {
-    if (!keep.has(r.pos)) continue;
-    const st = r.id === f.opponent.id ? f.them.row : null;
-    const extra = st && st.gp ? ` · ${st.wins + st.otWins}W ${st.otLosses + st.losses}L · goals ${st.goalsFor}-${st.goalsAgainst}` : "";
-    out.push(r.me ? `**👉 ${r.pos}. ${escapeMd(r.name)} · ${r.points} pts**` : `\`${String(r.pos).padStart(2)}.\` ${escapeMd(r.name)} · ${r.points} pts${extra}`);
-  }
-  return out;
+  const rows = [
+    { pos: f.us.position, me: true, text: `**${escapeMd(f.table[f.us.position - 1]?.name ?? CLUB_NAME)}** · ${standingText(f.us.points, f.us.gp, f.us.row)}` },
+    { pos: f.them.position, me: false, text: `${escapeMd(f.opponent.name)} · ${standingText(f.them.points, f.them.gp, f.them.row)}` },
+  ].filter((r) => r.pos > 0);
+  // Blue for us, orange for them, like the table image.
+  return rows.sort((a, b) => a.pos - b.pos).map((r) => `${r.me ? "🔹" : "🔸"} **${ordinal(r.pos)}** · ${r.text}`);
 }
 
 function tapeBlock(rows: ScoutFacts["tape"], name: string): string {
@@ -433,44 +466,53 @@ function tapeBlock(rows: ScoutFacts["tape"], name: string): string {
   return ["```", head, ...body, "```"].join("\n");
 }
 
+const pos = (p: string | null) => (p ? ` (${p})` : "");
+
 /** The preview as one or more Discord messages, each within Discord's limit. */
 export function eclPreviewMessages(f: EclPreviewFacts, intro: string | null = null, opts: { tapeImage?: boolean } = {}): string[] {
   const opp = escapeMd(f.opponent.name);
-  const when = f.games.map((g) => `${g.time} (game ${g.gameNo}/${g.of}, ${g.home ? "home" : "away"})`).join(" & ");
-  const head = [`🚨 **ECL GAME DAY · tonight vs ${opp}**`, `🕢 ${when} · Amsterdam time`];
+  const when = f.games.map((g) => `Game ${g.gameNo} at **${g.time}** (${g.home ? "home" : "away"})`).join(" · ");
+  const head = [`🚨 **ECL GAME DAY: ${escapeMd(CLUB_NAME)} vs ${opp}**`, `🕢 ${when} · Amsterdam time`];
   if (intro) head.push("", escapeMd(intro));
 
-  const table = [`**📊 What's at stake**`, ...tableLines(f)];
-  if (f.sweep) {
-    table.push(`🔥 Sweep them in regulation: **${f.sweep.us.points} pts**, up to ${ordinal(f.sweep.us.position)}`);
-    table.push(`🧊 Get swept: they move to ${f.sweep.them.points} pts (${ordinal(f.sweep.them.position)})`);
+  const n = f.games.length;
+  const table = [`**📊 The table**`, ...tableLines(f)];
+  if (f.us.gp !== f.them.gp) {
+    const [more, fewer] = f.them.gp > f.us.gp ? [opp, "us"] : ["we", "them"];
+    table.push(`-# ${more === "we" ? "We've" : `${more} have`} played ${plural(Math.abs(f.them.gp - f.us.gp), "game")} more than ${fewer}, so the points don't compare one to one.`);
   }
   if (f.playoffTeams && f.playoffTeams < f.table.length) table.push(`🎟️ Top ${f.playoffTeams} make the playoffs`);
+  if (f.sweep) {
+    const all = n === 1 ? "the game" : n === 2 ? "both games" : `all ${n} games`;
+    table.push(`🔥 We win ${all} in regulation: **${f.sweep.us.points} pts**, ${ordinal(f.sweep.us.position)} in the table`);
+    table.push(`🧊 They win ${all} in regulation: they go to ${f.sweep.them.points} pts, ${ordinal(f.sweep.them.position)}`);
+  }
 
-  const theirEcl = [`**🏒 Their ECL so far**`];
+  const theirEcl = [`**🏒 Their ECL results**`];
   if (f.theirEcl.length) theirEcl.push(...f.theirEcl.map((t) => `vs ${escapeMd(t.team.name)}: ${scores(t.scores)}`));
   else theirEcl.push(`No ECL games yet: we're their first test.`);
 
   const common = f.common.length
     ? [
         `**🤝 ECL teams we've both played**`,
-        ...f.common.map((c) => `**${escapeMd(c.team.name)}**\n   them ${scores(c.them)}\n   us ${scores(c.us)}`),
+        ...f.common.map((c) => `**${escapeMd(c.team.name)}**\n   they: ${scores(c.them)}\n   we: ${scores(c.us)}`),
       ]
     : [];
 
   const sections: string[][] = [head, table, theirEcl, common];
   const s = f.scout;
   if (s) {
-    const facts = [
+    const intel = [`🔍 **Scouting report: ${opp}**`];
+    const about = [
       s.division,
-      s.allTime ? `${s.allTime.wins}-${s.allTime.losses}-${s.allTime.otl} all time (${pct(s.allTime.winPct)})` : null,
-      s.avgLevel ? `avg player level ${s.avgLevel}` : null,
+      s.allTime ? `all-time record ${s.allTime.wins}-${s.allTime.losses}-${s.allTime.otl} (${pct(s.allTime.winPct)} wins)` : null,
+      s.avgLevel ? `average player level ${s.avgLevel}` : null,
     ].filter(Boolean);
-    const intel = [`🔍 **Scouting report · ${opp}**${facts.length ? `\n${facts.join(" · ")}` : ""}`];
+    if (about.length) intel.push(`🪪 ${about.join(" · ")}`);
     if (s.h2h) {
       const l = s.h2h.last;
       intel.push(
-        `⚔️ **Head to head:** ${plural(s.h2h.gp, "game")}, ${wl(s.h2h)} (goals ${s.h2h.goalsFor}-${s.h2h.goalsAgainst}). Last time: ${scoreText({ gf: l.goalsFor, ga: l.goalsAgainst, ot: l.overtime })} on ${shortDate.format(l.playedAt)}`,
+        `⚔️ **Against us:** ${plural(s.h2h.gp, "game")}, we're ${wl(s.h2h)} (goals ${s.h2h.goalsFor}-${s.h2h.goalsAgainst}). Last time: ${scoreText({ gf: l.goalsFor, ga: l.goalsAgainst, ot: l.overtime })} on ${shortDate.format(l.playedAt)}`,
       );
       const KIND = { ecl: "ECL", public: "public", private: "scrim" } as const;
       const shown = s.h2hGames.slice(0, 8);
@@ -478,38 +520,58 @@ export function eclPreviewMessages(f: EclPreviewFacts, intro: string | null = nu
         ...shown.map((g) => `   ${shortDate.format(g.playedAt)} · ${scoreText(g.score)} · ${KIND[g.kind]}`),
         ...(s.h2hGames.length > shown.length ? [`   +${s.h2hGames.length - shown.length} older`] : []),
       );
-    } else intel.push(`⚔️ **Head to head:** first time we meet them.`);
+    } else intel.push(`⚔️ **Against us:** never played them before.`);
     if (s.form) {
-      const streak = `${s.form.streak[0] === "W" ? "won" : "lost"} their last ${s.form.streak.slice(1)}`;
-      intel.push(`📈 **Public form:** last ${s.form.games}: ${wl(s.form)} · ${one(s.form.gfPerGame)} GF / ${one(s.form.gaPerGame)} GA per game · ${streak}`);
+      const run = Number(s.form.streak.slice(1));
+      const streak = run > 1 ? `, ${s.form.streak[0] === "W" ? "won" : "lost"} their last ${run}` : "";
+      intel.push(
+        `📈 **Recent form:** ${wl(s.form)} in their last ${s.form.games} public games${streak}. They score ${one(s.form.gfPerGame)} and concede ${one(s.form.gaPerGame)} a game`,
+      );
     }
     const habits = [
       s.style.length ? s.style.join(", ") : null,
-      s.goalieShare != null ? (s.goalieShare >= 0.5 ? `human goalie in ${pct(s.goalieShare)} of games` : `mostly AI in net (${pct(1 - s.goalieShare)})`) : null,
+      s.goalieShare != null
+        ? s.goalieShare >= 0.995
+          ? "always a human goalie"
+          : s.goalieShare >= 0.5
+            ? `human goalie in ${pct(s.goalieShare)} of games`
+            : `mostly AI in net (${pct(1 - s.goalieShare)} of games)`
+        : null,
       s.usualHour != null ? `usually online around ${String(s.usualHour).padStart(2, "0")}:00` : null,
     ].filter(Boolean);
-    if (habits.length) intel.push(`🎨 **Style:** ${habits.join(" · ")}`);
+    if (habits.length) intel.push(`🎨 **How they play:** ${habits.join(" · ")}`);
     sections.push(intel);
 
     // The matchup image draws the same comparison as bars; the text table is the fallback.
     if (s.tape.length && !opts.tapeImage) sections.push([`**📏 Tale of the tape** (per game, ◀ = better)`, tapeBlock(s.tape, (f.opponent.abbreviation || f.opponent.name).slice(0, 8))]);
 
     if (s.shared.length && s.sharedTotal) {
-      const edge =
-        s.sharedTotal.us.wins / Math.max(1, s.sharedTotal.us.wins + s.sharedTotal.us.losses) -
-        s.sharedTotal.them.wins / Math.max(1, s.sharedTotal.them.wins + s.sharedTotal.them.losses);
+      const rate = (r: { wins: number; losses: number }) => r.wins / Math.max(1, r.wins + r.losses);
+      const edge = rate(s.sharedTotal.us) - rate(s.sharedTotal.them);
       sections.push([
         `**🧭 Public clubs we've both played** (${s.sharedTotal.clubs})`,
-        ...s.shared.map((c) => `${escapeMd(c.name)}: them ${scores(c.them)} · us ${wl(c.us)} (${signed(c.us.goalsFor - c.us.goalsAgainst)})`),
-        `On paper: they're ${wl(s.sharedTotal.them)}, we're ${wl(s.sharedTotal.us)} against them. ${Math.abs(edge) < 0.1 ? "Dead even 🤝" : edge > 0 ? "Edge: us 💪" : "Edge: them 😬"}`,
+        `-# Their games and ours against the same clubs, a rough way to compare.`,
+        ...s.shared.map(
+          (c) => `**${escapeMd(c.name)}** · they: ${scores(c.them)} · we: ${wl(c.us)} (goal diff ${signed(c.us.goalsFor - c.us.goalsAgainst)})`,
+        ),
+        `In total they're ${wl(s.sharedTotal.them)} and we're ${wl(s.sharedTotal.us)} against these clubs. ${Math.abs(edge) < 0.1 ? "Dead even 🤝" : edge > 0 ? "Edge: us 💪" : "Edge: them 😬"}`,
       ]);
     }
 
     const danger = [`**⚠️ Danger men**`];
-    if (s.eclScorers.length) danger.push(`In their ECL games (${plural(s.eclBoxGames, "box score")}): ${s.eclScorers.map((p) => `${escapeMd(p.name)} ${p.goals}G ${p.assists}A`).join(" · ")}`);
-    if (s.eclGoalie) danger.push(`🧤 ${escapeMd(s.eclGoalie.name)} in net: ${(s.eclGoalie.saves / s.eclGoalie.shots).toFixed(3).replace(/^0/, "")} sv% in ECL games`);
-    if (s.vsUs.length) danger.push(`Hurt us before: ${s.vsUs.map((p) => `${escapeMd(p.name)} ${p.goals}G ${p.assists}A in ${p.gp}`).join(" · ")}`);
-    if (s.leaders.length) danger.push(`Career: ${s.leaders.map((l) => `${l.label} ${escapeMd(l.name)} (${l.value})`).join(" · ")}`);
+    if (s.eclScorers.length || s.eclGoalie) {
+      danger.push(`In their ECL games (${plural(s.eclBoxGames, "box score")}):`);
+      danger.push(...s.eclScorers.map((p) => `• **${escapeMd(p.name)}**${pos(p.position)}: ${p.goals}G ${p.assists}A in ${plural(p.gp, "game")}`));
+      if (s.eclGoalie) danger.push(`• 🧤 **${escapeMd(s.eclGoalie.name)}** (G): ${(s.eclGoalie.saves / s.eclGoalie.shots).toFixed(3).replace(/^0/, "")} save %`);
+    }
+    if (s.vsUs.length) {
+      danger.push(`Scored against us before:`);
+      danger.push(...s.vsUs.map((p) => `• **${escapeMd(p.name)}**${pos(p.position)}: ${p.goals}G ${p.assists}A in ${plural(p.gp, "game")}`));
+    }
+    if (s.leaders.length) {
+      danger.push(`Club career leaders:`);
+      danger.push(...s.leaders.map((l) => `• ${l.label}: **${escapeMd(l.name)}**${pos(l.position)}, ${l.value}`));
+    }
     if (danger.length > 1) sections.push(danger);
   }
   sections.push([`👉 ${f.clubUrl ? `Full scouting: <${f.clubUrl}> · ` : ""}Table: <${f.url}>`]);
