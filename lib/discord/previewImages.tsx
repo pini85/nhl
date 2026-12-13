@@ -200,7 +200,7 @@ export async function matchupImage(f: EclPreviewFacts): Promise<Buffer | null> {
           <div style={{ display: "flex", flexDirection: "column", marginTop: 20, padding: "22px 28px", borderRadius: 20, background: C.panel }}>
             <div style={{ display: "flex", justifyContent: "space-between" }}>
               <Eyebrow color={C.us}>Us</Eyebrow>
-              <Eyebrow>Per game · bright = better</Eyebrow>
+              <Eyebrow>Tale of the tape · per game</Eyebrow>
               <Eyebrow color={C.them}>Them</Eyebrow>
             </div>
             {s.tape.map((r) => {
