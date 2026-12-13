@@ -200,7 +200,7 @@ export async function matchupImage(f: EclPreviewFacts): Promise<Buffer | null> {
           <div style={{ display: "flex", flexDirection: "column", marginTop: 20, padding: "22px 28px", borderRadius: 20, background: C.panel }}>
             <div style={{ display: "flex", justifyContent: "space-between" }}>
               <Eyebrow color={C.us}>Us</Eyebrow>
-              <Eyebrow>Per game · bright = better</Eyebrow>
+              <Eyebrow>Tale of the tape · per game</Eyebrow>
               <Eyebrow color={C.them}>Them</Eyebrow>
             </div>
             {s.tape.map((r) => {
@@ -209,11 +209,11 @@ export async function matchupImage(f: EclPreviewFacts): Promise<Buffer | null> {
                 const lit = r.better === side;
                 const color = side === "us" ? C.us : C.them;
                 return (
-                  <div style={{ display: "flex", width: 276, justifyContent: side === "us" ? "flex-end" : "flex-start" }}>
+                  <div style={{ display: "flex", width: 320, justifyContent: side === "us" ? "flex-end" : "flex-start" }}>
                     <div
                       style={{
                         display: "flex",
-                        width: Math.max(6, (v / max) * 276),
+                        width: Math.max(6, (v / max) * 320),
                         height: 26,
                         borderRadius: 13,
                         background: color,
@@ -223,52 +223,25 @@ export async function matchupImage(f: EclPreviewFacts): Promise<Buffer | null> {
                   </div>
                 );
               };
-              const val = (text: string, side: "us" | "them") => {
-                const lit = r.better === side;
-                // A small EDGE tag on the better number, on the inner side so the numbers stay lined up.
-                const tag = lit ? (
-                  <div
-                    style={{
-                      display: "flex",
-                      fontSize: 12,
-                      fontWeight: 900,
-                      letterSpacing: 1,
-                      padding: "2px 6px",
-                      borderRadius: 6,
-                      background: side === "us" ? C.us : C.them,
-                      color: "#0b1220",
-                      margin: side === "us" ? "0 0 0 8px" : "0 8px 0 0",
-                    }}
-                  >
-                    EDGE
-                  </div>
-                ) : null;
-                return (
-                  <div
-                    style={{
-                      display: "flex",
-                      width: 140,
-                      alignItems: "center",
-                      justifyContent: side === "us" ? "flex-start" : "flex-end",
-                      fontSize: 26,
-                      fontWeight: lit ? 900 : 400,
-                      color: lit ? C.text : C.muted,
-                    }}
-                  >
-                    {side === "them" ? tag : null}
-                    <div style={{ display: "flex" }}>{text}</div>
-                    {side === "us" ? tag : null}
-                  </div>
-                );
-              };
+              const val = (text: string, side: "us" | "them") => (
+                <div
+                  style={{
+                    display: "flex",
+                    width: 96,
+                    justifyContent: side === "us" ? "flex-start" : "flex-end",
+                    fontSize: 26,
+                    fontWeight: r.better === side ? 900 : 400,
+                    color: r.better === side ? C.text : C.muted,
+                  }}
+                >
+                  {text}
+                </div>
+              );
               return (
                 <div key={r.label} style={{ display: "flex", alignItems: "center", height: 50 }}>
                   {val(r.us, "us")}
                   {bar(r.b, "us")}
-                  <div style={{ display: "flex", flexDirection: "column", width: 200, alignItems: "center", justifyContent: "center" }}>
-                    <div style={{ display: "flex", fontSize: 22, color: C.muted }}>{r.label}</div>
-                    {r.lowerIsBetter ? <div style={{ display: "flex", fontSize: 14, color: C.muted, opacity: 0.8, marginTop: -2 }}>lower is better</div> : null}
-                  </div>
+                  <div style={{ display: "flex", width: 200, justifyContent: "center", fontSize: 22, color: C.muted }}>{r.label}</div>
                   {bar(r.a, "them")}
                   {val(r.them, "them")}
                 </div>

@@ -211,8 +211,8 @@ export type ScoutFacts = {
   /** Every game we've played against them, newest first. */
   h2hGames: { playedAt: Date; score: Score; kind: "ecl" | "public" | "private" }[];
   form: { games: number; wins: number; losses: number; otLosses: number; gfPerGame: number; gaPerGame: number; streak: string } | null;
-  /** Per-game comparison: shown values, raw values for bars, who's better, and whether less is better (goals against, PIM). */
-  tape: { label: string; them: string; us: string; a: number; b: number; better: "them" | "us" | null; lowerIsBetter: boolean }[];
+  /** Per-game comparison: shown values, raw values for bars, and who's better. */
+  tape: { label: string; them: string; us: string; a: number; b: number; better: "them" | "us" | null }[];
   /** Last 10 results, newest first: theirs (public games) and ours (all games). */
   recent: Score[];
   ourRecent: Score[];
@@ -297,7 +297,7 @@ function tape(t: OpponentProfile["avg"], u: StyleAverages): ScoutFacts["tape"] {
     const a = show(them);
     const b = show(us);
     const better = a === b ? null : (them > us) === higherIsBetter ? "them" : "us";
-    return { label, them: a, us: b, a: them, b: us, better, lowerIsBetter: !higherIsBetter } as const;
+    return { label, them: a, us: b, a: them, b: us, better } as const;
   };
   return [
     row("Goals for", t.goalsFor, u.goalsFor, one, true),
@@ -459,10 +459,10 @@ function tableLines(f: EclPreviewFacts): string[] {
 }
 
 function tapeBlock(rows: ScoutFacts["tape"], name: string): string {
-  const w = Math.max(...rows.map((r) => r.label.length + (r.lowerIsBetter ? 1 : 0)));
+  const w = Math.max(...rows.map((r) => r.label.length));
   const tw = Math.max(5, name.length, ...rows.map((r) => r.them.length));
   const head = `${"".padEnd(w)}  ${name.padStart(tw)}  ${"Us".padStart(5)}`;
-  const body = rows.map((r) => `${(r.lowerIsBetter ? `${r.label}↓` : r.label).padEnd(w)}  ${r.them.padStart(tw)}${r.better === "them" ? "◀" : " "} ${r.us.padStart(5)}${r.better === "us" ? "◀" : ""}`);
+  const body = rows.map((r) => `${r.label.padEnd(w)}  ${r.them.padStart(tw)}${r.better === "them" ? "◀" : " "} ${r.us.padStart(5)}${r.better === "us" ? "◀" : ""}`);
   return ["```", head, ...body, "```"].join("\n");
 }
 
@@ -543,7 +543,7 @@ export function eclPreviewMessages(f: EclPreviewFacts, intro: string | null = nu
     sections.push(intel);
 
     // The matchup image draws the same comparison as bars; the text table is the fallback.
-    if (s.tape.length && !opts.tapeImage) sections.push([`**📏 Tale of the tape** (per game, ◀ = better, ↓ = lower is better)`, tapeBlock(s.tape, (f.opponent.abbreviation || f.opponent.name).slice(0, 8))]);
+    if (s.tape.length && !opts.tapeImage) sections.push([`**📏 Tale of the tape** (per game, ◀ = better)`, tapeBlock(s.tape, (f.opponent.abbreviation || f.opponent.name).slice(0, 8))]);
 
     if (s.shared.length && s.sharedTotal) {
       const rate = (r: { wins: number; losses: number }) => r.wins / Math.max(1, r.wins + r.losses);
