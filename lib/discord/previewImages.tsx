@@ -100,6 +100,9 @@ const initials = (name: string) =>
     .map((w) => w[0]!.toUpperCase())
     .join("");
 
+/** Short positions (from the preview facts) in full, for the cards. */
+const POSITION_NAME: Record<string, string> = { C: "Center", LW: "Left wing", RW: "Right wing", D: "Defense", G: "Goalie" };
+
 const resultColor = (s: Score) => (s.gf > s.ga ? C.win : s.ot ? C.otl : C.loss);
 
 function FormStrip({ label, color, games }: { label: string; color: string; games: Score[] }) {
@@ -142,16 +145,21 @@ export async function matchupImage(f: EclPreviewFacts): Promise<Buffer | null> {
   const { logo } = await loadAssets();
   const oppName = f.opponent.name;
   const danger = [
-    ...s.eclScorers.map((p) => ({ name: p.name, line: `${p.goals}G ${p.assists}A`, sub: `in ${p.gp} ECL ${p.gp === 1 ? "game" : "games"}` })),
+    ...s.eclScorers.map((p) => ({
+      name: p.name,
+      pos: p.position ? (POSITION_NAME[p.position] ?? p.position) : null,
+      line: `${p.goals}G ${p.assists}A`,
+      sub: `in ${p.gp} ECL ${p.gp === 1 ? "game" : "games"}`,
+    })),
     ...(s.eclGoalie
-      ? [{ name: s.eclGoalie.name, line: `${(s.eclGoalie.saves / s.eclGoalie.shots).toFixed(3).replace(/^0/, "")} SV%`, sub: "in net, ECL games" }]
+      ? [{ name: s.eclGoalie.name, pos: "Goalie", line: `${(s.eclGoalie.saves / s.eclGoalie.shots).toFixed(3).replace(/^0/, "")} SV%`, sub: "save % in ECL games" }]
       : []),
   ].slice(0, 4);
 
   const header = 190;
   const tapeH = s.tape.length ? 70 + s.tape.length * 50 : 0;
   const formH = s.recent.length || s.ourRecent.length ? 70 + 64 * ((s.recent.length ? 1 : 0) + (s.ourRecent.length ? 1 : 0)) : 0;
-  const dangerH = danger.length ? 170 : 0;
+  const dangerH = danger.length ? (danger.some((d) => d.pos) ? 192 : 170) : 0;
   const height = 88 + header + tapeH + formH + dangerH + 40;
 
   const times = f.games.map((g) => g.time).join(" & ");
@@ -270,6 +278,9 @@ export async function matchupImage(f: EclPreviewFacts): Promise<Buffer | null> {
                     borderLeft: `6px solid ${C.them}`,
                   }}
                 >
+                  {d.pos ? (
+                    <div style={{ display: "flex", fontSize: 16, fontWeight: 700, letterSpacing: 2, color: C.them, textTransform: "uppercase", marginBottom: 2 }}>{d.pos}</div>
+                  ) : null}
                   <div style={{ display: "flex", fontSize: 26, fontWeight: 700 }}>{d.name}</div>
                   <div style={{ display: "flex", fontSize: 34, fontWeight: 900, color: C.them, marginTop: 4 }}>{d.line}</div>
                   <div style={{ display: "flex", fontSize: 18, color: C.muted, marginTop: 2 }}>{d.sub}</div>
@@ -293,9 +304,11 @@ export const ordinal = (n: number) => {
 export async function tableImage(f: EclPreviewFacts): Promise<Buffer | null> {
   if (!f.table.length) return null;
   const rowH = 52;
-  const height = 88 + 70 + f.table.length * rowH + (f.playoffTeams && f.playoffTeams < f.table.length ? 26 : 0) + 30 + 40;
+  const headH = 34;
+  const height = 88 + 70 + headH + f.table.length * rowH + (f.playoffTeams && f.playoffTeams < f.table.length ? 26 : 0) + 30 + 40 + 30;
+  const gps = new Set(f.table.map((r) => r.gp));
   const max = Math.max(...f.table.map((r) => r.points), f.sweep?.us.points ?? 0, f.sweep?.them.points ?? 0, 1);
-  const barW = 380;
+  const barW = 340;
   return png(
     frame(
       height,
@@ -307,7 +320,14 @@ export async function tableImage(f: EclPreviewFacts): Promise<Buffer | null> {
           </div>
           <div style={{ display: "flex", fontSize: 20, color: C.muted }}>{`Top ${f.playoffTeams} make the playoffs`}</div>
         </div>
-        <div style={{ display: "flex", flexDirection: "column", marginTop: 10 }}>
+        {/* Column heads: games played next to points, since teams have played different numbers of games. */}
+        <div style={{ display: "flex", alignItems: "center", height: headH, marginTop: 10, padding: "0 16px", fontSize: 16, fontWeight: 700, letterSpacing: 2, color: C.muted }}>
+          <div style={{ display: "flex", width: 48 }}>#</div>
+          <div style={{ display: "flex", width: 300 }}>TEAM</div>
+          <div style={{ display: "flex", width: 70, justifyContent: "flex-end" }}>GAMES</div>
+          <div style={{ display: "flex", width: 76, justifyContent: "flex-end", paddingRight: 16 }}>PTS</div>
+        </div>
+        <div style={{ display: "flex", flexDirection: "column" }}>
           {f.table.map((r, i) => {
             const pos = i + 1;
             const isThem = r.id === f.opponent.id;
@@ -328,7 +348,10 @@ export async function tableImage(f: EclPreviewFacts): Promise<Buffer | null> {
                   }}
                 >
                   <div style={{ display: "flex", width: 48, fontSize: 24, fontWeight: 700, color: hl ? color : C.muted }}>{String(pos)}</div>
-                  <div style={{ display: "flex", width: 330, flexShrink: 0, fontSize: 24, fontWeight: hl ? 900 : 400, color: hl ? C.text : "#b8c6dc" }}>{r.name}</div>
+                  <div style={{ display: "flex", width: 300, flexShrink: 0, fontSize: 24, fontWeight: hl ? 900 : 400, color: hl ? C.text : "#b8c6dc", overflow: "hidden", whiteSpace: "nowrap" }}>
+                    {r.name}
+                  </div>
+                  <div style={{ display: "flex", width: 70, flexShrink: 0, justifyContent: "flex-end", fontSize: 22, color: hl ? C.text : C.muted }}>{String(r.gp)}</div>
                   <div style={{ display: "flex", width: 60, justifyContent: "flex-end", marginRight: 16, fontSize: 26, fontWeight: 900, color: hl ? color : C.text }}>
                     {String(r.points)}
                   </div>
@@ -365,6 +388,11 @@ export async function tableImage(f: EclPreviewFacts): Promise<Buffer | null> {
               </div>
             );
           })}
+        </div>
+        <div style={{ display: "flex", fontSize: 18, color: C.muted, marginTop: 8 }}>
+          {gps.size > 1
+            ? "Teams have played different numbers of games, so read GAMES next to PTS. Dashed bar: a regulation sweep tonight."
+            : "Dashed bar: where a regulation sweep tonight takes each side."}
         </div>
       </div>,
     ),

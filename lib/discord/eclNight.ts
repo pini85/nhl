@@ -59,13 +59,14 @@ export function eclGamesOfNight(view: EclView, night: GameNight): NightFixture[]
 }
 
 /** The group table as it stands now, with our games sportsgamer doesn't have yet counted in. */
-export function liveTable(view: EclView): { id: number; name: string; points: number; me: boolean }[] {
+export function liveTable(view: EclView): { id: number; name: string; points: number; gp: number; me: boolean }[] {
   const byId = new Map(view.group.teams.map((t) => [t.team.id, t]));
   const order = view.livePoints ? [...view.livePoints.keys()] : view.group.teams.map((t) => t.team.id);
   return order.map((id) => ({
     id,
     name: byId.get(id)!.team.name,
     points: view.livePoints?.get(id) ?? byId.get(id)!.points,
+    gp: view.liveGp?.get(id) ?? byId.get(id)!.gp,
     me: id === view.us.id,
   }));
 }

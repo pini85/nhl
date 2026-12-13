@@ -91,6 +91,12 @@ describe("buildEcl", () => {
     // Nemezido lost one in overtime: 1 point on top of their 6.
     const nemezido = v.group.teams.find((t) => t.team.eaId === 275)!.team.id;
     expect(v.livePoints?.get(nemezido)).toBe(7);
+    // The pending games count as games played for both sides; other teams keep sportsgamer's count.
+    const row = (id: number) => v.group.teams.find((t) => t.team.id === id)!;
+    expect(v.liveGp?.get(nemezido)).toBe(row(nemezido).gp + 2);
+    expect(v.liveGp?.get(v.us.id)).toBe(row(v.us.id).gp + 2);
+    const other = v.group.teams.find((t) => t.team.id !== nemezido && t.team.id !== v.us.id)!;
+    expect(v.liveGp?.get(other.team.id)).toBe(other.gp);
   });
 
   it("has no live standing when sportsgamer is up to date", async () => {

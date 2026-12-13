@@ -50,6 +50,8 @@ export type EclView = {
   live: { points: number; gp: number; goalDiff: number; position: number } | null;
   /** Every team's points with our pending games added (our opponents' side too); null when nothing is pending. */
   livePoints: Map<number, number> | null;
+  /** Every team's games played with our pending games added; null when nothing is pending. */
+  liveGp: Map<number, number> | null;
   next: EclFixture | null;
   needsEntry: EclSlot[];
 };
@@ -233,11 +235,13 @@ export function buildEcl(raw: EclData, games: GameLite[], eaClubId: number, club
 
   let live: EclView["live"] = null;
   let livePoints: EclView["livePoints"] = null;
+  let liveGp: EclView["liveGp"] = null;
   if (pending.gp > 0 && ourRow) {
     const ranked = rankTable([...rows.values()], [...countedGames(data, group, pts), ...pendingGames]);
     const me = rows.get(us.id)!;
     live = { points: me.points, gp: me.gp, goalDiff: me.goalsFor - me.goalsAgainst, position: ranked.findIndex((r) => r.id === us.id) + 1 };
     livePoints = new Map(ranked.map((r) => [r.id, r.points]));
+    liveGp = new Map([...rows.values()].map((r) => [r.id, r.gp]));
   }
 
   const next = fixtures.find((f) => f.slots.some((s) => s.status === "scheduled" || s.status === "overdue")) ?? null;
@@ -255,6 +259,7 @@ export function buildEcl(raw: EclData, games: GameLite[], eaClubId: number, club
     pending,
     live,
     livePoints,
+    liveGp,
     next,
     needsEntry,
   };
