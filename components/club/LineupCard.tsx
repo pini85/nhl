@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState, useTransition } from "react";
 import { postLineupAction, previewLineup } from "@/app/me/admin-actions";
 import { Button } from "@/components/ui/button";
 import type { Lineup, LineupPlayer } from "@/lib/discord/lineup";
-import { type Handle, MAX_BENCH, PUCK_DROP_TIMES, SLOTS, type SlotKey, withKnownHandles } from "@/lib/discord/lineupSlots";
+import { discordOnlyPlayers, type Handle, MAX_BENCH, PUCK_DROP_TIMES, SLOTS, type SlotKey, withKnownHandles } from "@/lib/discord/lineupSlots";
 
 export type LineupRosterPlayer = { eaPlayerId: string; name: string; position: string };
 
@@ -32,7 +32,9 @@ const MESSAGES: Record<string, string> = {
 const input = "w-full rounded-lg border border-[var(--card-border)] bg-white/[0.04] px-3 py-2 text-sm outline-none focus:border-[var(--accent-blue)]";
 
 /** Admin only: pick tonight's lineup on a rink, then post it to Discord with a picture. */
-export function LineupCard({ roster, handles: saved }: { roster: LineupRosterPlayer[]; handles: Record<string, Handle> }) {
+export function LineupCard({ roster: eaRoster, handles: saved }: { roster: LineupRosterPlayer[]; handles: Record<string, Handle> }) {
+  // Plus our Discord guys with no games for us yet (a new goalie), so they can be picked too.
+  const roster = useMemo(() => [...eaRoster, ...discordOnlyPlayers(eaRoster)], [eaRoster]);
   const byId = useMemo(() => new Map(roster.map((p) => [p.eaPlayerId, p])), [roster]);
   // The last lineup comes back on this phone: most nights it's the same guys. (The card starts closed,
   // so reading localStorage here can't make the first render differ from the server's.)
@@ -187,7 +189,8 @@ export function LineupCard({ roster, handles: saved }: { roster: LineupRosterPla
         <>
           <h3 className="mt-4 text-sm font-semibold">Discord names</h3>
           <p className="text-xs text-[var(--muted-fg)]">
-            The @name shows on the picture. Add the user ID to ping them (Discord: Settings → Advanced → Developer Mode, then right-click the user → Copy User ID). Saved for next time.
+            The @name shows on the picture, but Discord only pings someone by their user ID. To get it: Discord → Settings → Advanced → turn on Developer Mode,
+            then tap (or right-click) their profile → ⋯ → Copy User ID. Saved for next time.
           </p>
           <div className="mt-2 space-y-2">
             {people.map(({ label, pick }) => {
@@ -196,8 +199,11 @@ export function LineupCard({ roster, handles: saved }: { roster: LineupRosterPla
               const name = pick.id === OTHER ? pick.other : byId.get(pick.id)?.name;
               return (
                 <div key={`${label}-${key}`} className="rounded-xl bg-white/[0.03] p-2">
-                  <div className="text-xs font-semibold">
-                    <span className="text-[var(--accent-blue)]">{label}</span> {name}
+                  <div className="flex items-center justify-between gap-2 text-xs font-semibold">
+                    <span>
+                      <span className="text-[var(--accent-blue)]">{label}</span> {name}
+                    </span>
+                    {!/^\d{17,20}$/.test(h?.discordId ?? "") && <span className="font-normal text-[var(--muted-fg)]">no ping without ID</span>}
                   </div>
                   <div className="mt-1 grid grid-cols-2 gap-2">
                     <input className={input} value={h?.handle ? `@${h.handle}` : ""} onChange={(e) => setHandle(key, { handle: e.target.value.replace(/^@+/, "") })} placeholder="@discord name" aria-label={`Discord name for ${name}`} />

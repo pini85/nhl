@@ -3,7 +3,7 @@
 import { cookies } from "next/headers";
 import { getDb } from "@/db/client";
 import { ADMIN_PLAYER_ID } from "@/lib/config";
-import { type Lineup, type LineupResult, parseLineup, postLineup, saveHandles } from "@/lib/discord/lineup";
+import { type Lineup, type LineupResult, parseLineup, postLineup, resolveDiscordIds, saveHandles, unpinged } from "@/lib/discord/lineup";
 import { postGameNightPoll, type PollResult } from "@/lib/discord/poll";
 import { PLAYER_COOKIE } from "@/lib/me";
 
@@ -45,10 +45,17 @@ export async function previewLineup(input: Lineup): Promise<{ status: "ok"; imag
 /** Posts tonight's lineup to Discord and remembers everyone's Discord name for next time. */
 export async function postLineupAction(input: Lineup): Promise<LineupResult | { status: "forbidden" }> {
   if (!(await isAdmin())) return { status: "forbidden" };
-  const lineup = parseLineup(input);
-  if (!lineup) return { status: "error", detail: "Put at least one player in the lineup." };
+  const parsed = parseLineup(input);
+  if (!parsed) return { status: "error", detail: "Put at least one player in the lineup." };
   const webhookUrl = process.env.DISCORD_WEBHOOK_URL;
   if (!webhookUrl) return { status: "error", detail: "DISCORD_WEBHOOK_URL isn't set in Vercel. Add it, then redeploy." };
+  // With a bot in the server, missing user ids are looked up from the Discord names (and saved below).
+  const token = process.env.DISCORD_BOT_TOKEN;
+  const guildId = process.env.DISCORD_GUILD_ID;
+  const lineup =
+    token && guildId
+      ? await resolveDiscordIds(parsed, { token, guildId }).catch((e) => (console.error("discord ids:", e), parsed))
+      : parsed;
   await saveHandles(getDb(), lineup).catch((e) => console.error("discord handles:", e));
   // A picture that can't be drawn doesn't stop the post: the text still goes.
   const image = await import("@/lib/discord/lineupImage")
@@ -56,5 +63,9 @@ export async function postLineupAction(input: Lineup): Promise<LineupResult | { 
     .catch((e) => (console.error("lineup image:", e), null));
   const result = await postLineup({ webhookUrl, lineup, image });
   if (result.detail) console.error("lineup:", result.detail);
+  const missed = unpinged(lineup);
+  if (result.status === "posted" && missed.length) {
+    return { ...result, detail: `Not pinged (no Discord user ID): ${missed.join(", ")}. Add their IDs below and they'll be pinged next time.` };
+  }
   return result;
 }

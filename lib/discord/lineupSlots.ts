@@ -23,8 +23,22 @@ export const KNOWN_HANDLES: Record<string, string> = {
   liengutten: "liengutten",
   "popomasta-smb": "quentinb1221",
   pepezki_: "pepe2pepe",
-  davidhallaert: "davidhallaert",
+  david921: "davidhallaert", // goalie, plays as a guest
 };
+
+/** Ids for people picked from the Discord list rather than the EA roster (no games for us yet). */
+export const DISCORD_ONLY = "discord:";
+
+/**
+ * Our Discord guys whose gamertag isn't in the EA roster yet (a new goalie, a guest who hasn't played),
+ * so they can still be put in the lineup. They have no usual position.
+ */
+export function discordOnlyPlayers(roster: { name: string }[]): { eaPlayerId: string; name: string; position: string }[] {
+  const have = new Set(roster.map((p) => p.name.toLowerCase()));
+  return Object.keys(KNOWN_HANDLES)
+    .filter((tag) => !have.has(tag))
+    .map((tag) => ({ eaPlayerId: `${DISCORD_ONLY}${tag}`, name: tag, position: "" }));
+}
 
 /** Saved Discord names, with the known ones filled in for roster players who have none yet. */
 export function withKnownHandles(roster: { eaPlayerId: string; name: string }[], saved: Record<string, Handle>): Record<string, Handle> {
