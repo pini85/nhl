@@ -154,11 +154,11 @@ describe("game day and puck drop", () => {
   });
   it("posts a lineup for a later ECL game with the full date, the opponent and ECL stats", () => {
     const l = parseLineup({ ...sample, date: "2026-12-17", when: "21:00 CET", ecl: true, opponent: "Ice_Wolves" })!;
-    const { content } = lineupMessage(l, { now: NOW, stats: { "1273735466": { skater: "4G 3A · 6 GP" } } });
+    const { content } = lineupMessage(l, { now: NOW, stats: { "1273735466": { skater: "7 PTS · 6 GP" } } });
     const t = Date.UTC(2026, 11, 17, 20) / 1000;
     expect(content).toContain("🏒 **Lineup for Thu 17 Dec** · 🆚 **Ice\\_Wolves** · ECL");
     expect(content).toContain(`<t:${t}:F> · <t:${t}:R>`);
-    expect(content).toContain("<@123456789012345678> · _4G 3A · 6 GP_");
+    expect(content).toContain("<@123456789012345678> · _7 PTS · 6 GP_");
     expect(content).toContain("Stats from our ECL games");
   });
   it("leaves the opponent out of a public lineup", () => {
@@ -185,13 +185,13 @@ describe("lineupStats", () => {
   const eclIds = new Set(["ecl"]);
   it("counts only ECL games for an ECL lineup", () => {
     const stats = lineupStats({ lines, games, eclIds, ecl: true, clubId: CLUB });
-    expect(statFor(stats, "1", false)).toBe("1G 2A · 1 GP");
-    expect(statFor(stats, "2", true)).toBe(".950 SV% · 1 GP");
+    expect(statFor(stats, "1", false)).toBe("3 PTS · 1 GP");
+    expect(statFor(stats, "2", true)).toBe("95.0% SV · 1 GP");
     expect(statFor(stats, "2", false)).toBe("");
   });
   it("counts only public games otherwise", () => {
     const stats = lineupStats({ lines, games, eclIds, ecl: false, clubId: CLUB });
-    expect(statFor(stats, "1", false)).toBe("3G 1A · 1 GP");
+    expect(statFor(stats, "1", false)).toBe("4 PTS · 1 GP");
     expect(statFor(stats, "2", true)).toBe("");
   });
 });

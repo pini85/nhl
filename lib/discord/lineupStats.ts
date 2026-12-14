@@ -5,9 +5,7 @@ import type { ExtraStats, GameLite, PlayerLine } from "@/lib/stats/types";
 
 export type StatLines = Record<string, { skater?: string; goalie?: string }>;
 
-const pct = (v: number) => v.toFixed(3).replace(/^0/, "");
-
-/** Short stat lines by EA player id: "4G 3A · 6 GP" for skaters, ".912 SV% · 5 GP" for goalies. */
+/** Short stat lines by EA player id: points for skaters ("7 PTS · 6 GP"), save % for goalies ("91.2% SV · 5 GP"). */
 export function lineupStats(input: {
   lines: PlayerLine[];
   games: GameLite[];
@@ -21,8 +19,8 @@ export function lineupStats(input: {
   const extras = input.ecl ? [] : (input.extras ?? []);
   const { skaters, goalies } = playerTotals(input.lines, input.games, null, input.clubId, extras, gameKindFilter(kind, input.eclIds));
   const out: StatLines = {};
-  for (const s of skaters) if (s.gp > 0) (out[s.eaPlayerId] ??= {}).skater = `${s.goals}G ${s.assists}A · ${s.gp} GP`;
-  for (const g of goalies) if (g.gp > 0) (out[g.eaPlayerId] ??= {}).goalie = `${pct(g.savePct)} SV% · ${g.gp} GP`;
+  for (const s of skaters) if (s.gp > 0) (out[s.eaPlayerId] ??= {}).skater = `${s.points} PTS · ${s.gp} GP`;
+  for (const g of goalies) if (g.gp > 0) (out[g.eaPlayerId] ??= {}).goalie = `${(g.savePct * 100).toFixed(1)}% SV · ${g.gp} GP`;
   return out;
 }
 
