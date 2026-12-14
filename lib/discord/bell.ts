@@ -50,22 +50,24 @@ export async function saveBell(db: Db, l: CleanLineup, now = new Date()): Promis
 }
 
 const BELLS = [
-  "🚨 **PUCK DROP, YOU LAZY BASTARDS.** Get your sorry asses in the dressing room. Anyone not there in 60 seconds is playing goalie with no pads.",
-  "🔔 Countdown's done. Wipe the Cheeto dust off your fingers, tell your mom you'll be busy, and **get in the fucking lobby.**",
-  "🧻 I don't care if you're mid-shit. Finish it, skip the hand wash, and **get your ass in the dressing room NOW.**",
-  "🍺 Chug it. Whatever's in your hand, chug it. Then drag your hungover carcass into the dressing room. **We're dropping the puck.**",
-  "💀 If you're not in the dressing room right now, don't bother showing up. Just log off, uninstall, and think about what you've done.",
-  "🥅 Jocks on, brains off. **Dressing room. NOW.** Last one in gets benched, roasted, and tagged in every loss this week.",
-  "📢 Your partner can wait. Your boss can wait. Your dignity left years ago. **Get your ass in the dressing room.**",
-  "🐢 My grandma gets her gear on faster than you clowns, and she's been dead for six years. **Move.**",
-  "😤 Stop scrolling, stop snacking, stop being a disappointment. **Dressing room. Right fucking now.**",
-  "🧠 The countdown hit zero, which is also your hockey IQ if you're still not in the lobby. **Get in here.**",
+  "🚨 **PUCK DROP, YOU WORTHLESS SACKS OF SHIT.** Dressing room. Now. Anyone not there in 60 seconds plays goalie naked with a pool noodle.",
+  "🔔 Countdown's dead, just like your career. Wipe the Cheeto dust off your sausage fingers and **get your fat ass in the fucking lobby.**",
+  "🧻 I don't give a shit if you're mid-dump. Pinch it off, skip the hand wash, and **drag your ass into the dressing room NOW.**",
+  "🍺 Chug whatever's in your hand, puke if you have to, then haul your hungover carcass into the dressing room. **We drop the puck NOW.**",
+  "💀 Not in the dressing room yet? Then uninstall the game, sell your controller and go explain to your family why you're like this.",
+  "🥅 Jocks on, brains off, mouths shut. **Dressing room. NOW.** Last one in gets benched, roasted, and blamed for every goal against this year.",
+  "📢 Your partner can wait. Your boss can wait. Your dignity fucked off years ago. **Get your sorry ass in the dressing room.**",
+  "🐢 My dead grandma gets her gear on faster than you useless clowns, and she's been in the ground six years. **MOVE.**",
+  "😤 Stop scrolling, stop snacking, stop being a walking disappointment. **Dressing room. Right fucking now.**",
+  "🧠 The countdown hit zero, which is also your hockey IQ, your plus/minus and your sex appeal. **Get in the fucking lobby.**",
+  "🚑 If you're not in the dressing room in one minute, I'm assuming you're dead. And honestly? Fine. We'll find a better player in the guest pool.",
+  "🔥 Puck's dropping, you soft-handed, pylon-skating, pass-to-the-other-team bastards. **Dressing room. NOW.** Don't make me come get you.",
 ];
 
 /** The message: one of the lines above, the ECL opponent if there is one, and the lineup's pings. */
 export function bellMessage(opponent: string, userIds: string[], random = Math.random): string {
   const rows = [BELLS[Math.floor(random() * BELLS.length) % BELLS.length]];
-  if (opponent) rows.push(`🆚 **${opponent.replace(/[\\*_~`|<>]/g, (c) => `\\${c}`)}** are already in the lobby stretching their groins and laughing at you. ECL points on the line, don't embarrass us. 🏆`);
+  if (opponent) rows.push(`🆚 **${opponent.replace(/[\\*_~`|<>]/g, (c) => `\\${c}`)}** are already in the lobby, stretching their groins and laughing at your shitty stats. ECL points on the line. Lose this and you're all walking home. 🏆`);
   if (userIds.length) rows.push(`👉 ${userIds.map((id) => `<@${id}>`).join(" ")}`);
   return rows.join("\n");
 }
