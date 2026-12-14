@@ -2,8 +2,11 @@
 
 import { cookies } from "next/headers";
 import { getDb } from "@/db/client";
-import { ADMIN_PLAYER_ID } from "@/lib/config";
-import { type Lineup, type LineupResult, parseLineup, postLineup, resolveDiscordIds, saveHandles, unpinged } from "@/lib/discord/lineup";
+import { ADMIN_PLAYER_ID, CLUB_ID } from "@/lib/config";
+import { getExtraStats, getGames, getOurLines } from "@/lib/data/club";
+import { getEclMatchIds } from "@/lib/data/ecl";
+import { type CleanLineup, type Lineup, type LineupResult, parseLineup, postLineup, resolveDiscordIds, saveHandles, unpinged } from "@/lib/discord/lineup";
+import { lineupStats, type StatLines } from "@/lib/discord/lineupStats";
 import { postGameNightPoll, type PollResult } from "@/lib/discord/poll";
 import { PLAYER_COOKIE } from "@/lib/me";
 
@@ -27,6 +30,17 @@ async function isAdmin() {
   return (await cookies()).get(PLAYER_COOKIE)?.value === ADMIN_PLAYER_ID;
 }
 
+/** Each player's stats line: ECL games for an ECL lineup, public games otherwise. Blank if the data can't be read. */
+async function statsFor(lineup: CleanLineup): Promise<StatLines> {
+  try {
+    const [lines, games, eclIds, extras] = await Promise.all([getOurLines(), getGames(), getEclMatchIds(), getExtraStats()]);
+    return lineupStats({ lines, games, eclIds: new Set(eclIds), ecl: lineup.ecl, clubId: CLUB_ID, extras });
+  } catch (e) {
+    console.error("lineup stats:", e);
+    return {};
+  }
+}
+
 /** The rink picture for the lineup, so the admin sees it before posting. */
 export async function previewLineup(input: Lineup): Promise<{ status: "ok"; image: string } | { status: "error" | "forbidden"; detail?: string }> {
   if (!(await isAdmin())) return { status: "forbidden" };
@@ -34,7 +48,7 @@ export async function previewLineup(input: Lineup): Promise<{ status: "ok"; imag
   if (!lineup) return { status: "error", detail: "Put at least one player in the lineup." };
   try {
     const { lineupImage } = await import("@/lib/discord/lineupImage");
-    const img = await lineupImage(lineup);
+    const img = await lineupImage(lineup, { stats: await statsFor(lineup) });
     return { status: "ok", image: `data:image/png;base64,${img.data.toString("base64")}` };
   } catch (e) {
     console.error("lineup image:", e);
@@ -58,10 +72,11 @@ export async function postLineupAction(input: Lineup): Promise<LineupResult | { 
       : parsed;
   await saveHandles(getDb(), lineup).catch((e) => console.error("discord handles:", e));
   // A picture that can't be drawn doesn't stop the post: the text still goes.
+  const stats = await statsFor(lineup);
   const image = await import("@/lib/discord/lineupImage")
-    .then((m) => m.lineupImage(lineup))
+    .then((m) => m.lineupImage(lineup, { stats }))
     .catch((e) => (console.error("lineup image:", e), null));
-  const result = await postLineup({ webhookUrl, lineup, image });
+  const result = await postLineup({ webhookUrl, lineup, image, stats });
   if (result.detail) console.error("lineup:", result.detail);
   const missed = unpinged(lineup);
   if (result.status === "posted" && missed.length) {

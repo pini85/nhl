@@ -1,0 +1,24 @@
+name: check
+# Type-checks and runs the unit tests on every pull request, so a change that would break the
+# Vercel build (it type-checks too) shows up on the PR before it's merged.
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Next writes the route types (PageProps, LayoutProps) before tsc can see them.
+      - run: pnpm exec next typegen
+      - run: pnpm exec tsc --noEmit
+      - run: pnpm test

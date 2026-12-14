@@ -4,14 +4,26 @@ import { useEffect, useMemo, useState, useTransition } from "react";
 import { postLineupAction, previewLineup } from "@/app/me/admin-actions";
 import { Button } from "@/components/ui/button";
 import type { Lineup, LineupPlayer } from "@/lib/discord/lineup";
-import { discordOnlyPlayers, type Handle, MAX_BENCH, PUCK_DROP_TIMES, SLOTS, type SlotKey, withKnownHandles } from "@/lib/discord/lineupSlots";
+import {
+  dayKey,
+  dayLabel,
+  discordOnlyPlayers,
+  type EclGameChoice,
+  type Handle,
+  MAX_BENCH,
+  nextDays,
+  PUCK_DROP_TIMES,
+  SLOTS,
+  type SlotKey,
+  withKnownHandles,
+} from "@/lib/discord/lineupSlots";
 
 export type LineupRosterPlayer = { eaPlayerId: string; name: string; position: string };
 
 const STORE = "ddd-lineup";
 const OTHER = "__other";
 type Pick = { id: string; other: string }; // id: an eaPlayerId, "" (open) or OTHER (a typed name)
-type Saved = { slots: Record<SlotKey, Pick>; bench: string[]; when: string; note: string };
+type Saved = { slots: Record<SlotKey, Pick>; bench: string[]; when: string; note: string; date?: string; ecl?: boolean; opponent?: string };
 
 function loadSaved(): Saved | null {
   try {
@@ -32,7 +44,16 @@ const MESSAGES: Record<string, string> = {
 const input = "w-full rounded-lg border border-[var(--card-border)] bg-white/[0.04] px-3 py-2 text-sm outline-none focus:border-[var(--accent-blue)]";
 
 /** Admin only: pick tonight's lineup on a rink, then post it to Discord with a picture. */
-export function LineupCard({ roster: eaRoster, handles: saved }: { roster: LineupRosterPlayer[]; handles: Record<string, Handle> }) {
+export function LineupCard({
+  roster: eaRoster,
+  handles: saved,
+  eclGames = [],
+}: {
+  roster: LineupRosterPlayer[];
+  handles: Record<string, Handle>;
+  /** Our upcoming ECL games, to fill in the day, time and opponent with one tap. */
+  eclGames?: EclGameChoice[];
+}) {
   // Plus our Discord guys with no games for us yet (a new goalie), so they can be picked too.
   const roster = useMemo(() => [...eaRoster, ...discordOnlyPlayers(eaRoster)], [eaRoster]);
   const byId = useMemo(() => new Map(roster.map((p) => [p.eaPlayerId, p])), [roster]);
@@ -44,6 +65,11 @@ export function LineupCard({ roster: eaRoster, handles: saved }: { roster: Lineu
   const [bench, setBench] = useState<string[]>(() => (last?.bench ?? []).filter((id) => byId.has(id)));
   const [when, setWhen] = useState(last?.when || "20:00 CET");
   const [note, setNote] = useState(last?.note ?? "");
+  // The game can be a few days out: the day picker starts today, and a saved day that has passed goes back to today.
+  const [today] = useState(() => dayKey(new Date()));
+  const [date, setDate] = useState(() => (last?.date && last.date >= today ? last.date : today));
+  const [ecl, setEcl] = useState(last?.ecl ?? false);
+  const [opponent, setOpponent] = useState(last?.opponent ?? "");
   const [handles, setHandles] = useState<Record<string, Handle>>(() => withKnownHandles(roster, saved));
   // Only the guys in our Discord, by default: everyone with a Discord name when the card loaded.
   const [onDiscord] = useState(() => new Set(Object.entries(handles).filter(([, h]) => h.handle).map(([id]) => id)));
@@ -54,10 +80,17 @@ export function LineupCard({ roster: eaRoster, handles: saved }: { roster: Lineu
   const [previewing, startPreview] = useTransition();
   const [posting, startPost] = useTransition();
 
-  const sig = JSON.stringify({ slots, bench, when, note, handles });
+  const sig = JSON.stringify({ slots, bench, when, note, date, ecl, opponent, handles });
   useEffect(() => {
-    localStorage.setItem(STORE, JSON.stringify({ slots, bench, when, note } satisfies Saved));
-  }, [slots, bench, when, note]);
+    localStorage.setItem(STORE, JSON.stringify({ slots, bench, when, note, date, ecl, opponent } satisfies Saved));
+  }, [slots, bench, when, note, date, ecl, opponent]);
+  const days = nextDays(new Date(today + "T12:00:00Z"));
+  const dayText = (key: string) => dayLabel(key, today).short.replace("Tonight", "Today");
+  const pickEclGame = (g: EclGameChoice) => {
+    setDate(g.day);
+    setWhen(`${g.time} CET`);
+    setOpponent(g.opponent);
+  };
   const result = answer?.sig === sig ? answer : null;
   const preview = image?.sig === sig ? image.src : null;
 
@@ -74,7 +107,10 @@ export function LineupCard({ roster: eaRoster, handles: saved }: { roster: Lineu
     return { eaPlayerId: p.id === OTHER ? undefined : p.id, name, handle: h?.handle ?? "", discordId: h?.discordId ?? "" };
   };
   const lineup = (): Lineup => ({
+    date,
     when,
+    ecl,
+    opponent: ecl ? opponent : "",
     note,
     slots: Object.fromEntries(SLOTS.map((s) => [s.key, toPlayer(slots[s.key])])) as Lineup["slots"],
     bench: bench.filter((id) => !inSlots.has(id)).map((id) => toPlayer({ id, other: "" })!).filter(Boolean),
@@ -108,8 +144,8 @@ export function LineupCard({ roster: eaRoster, handles: saved }: { roster: Lineu
       <button onClick={() => setOpen(true)} className="my-4 flex w-full items-center gap-3 rounded-2xl border border-[var(--border)] p-4 text-left active:scale-[0.99]">
         <span className="text-2xl" aria-hidden>🏒</span>
         <span className="min-w-0 flex-1">
-          <span className="block font-bold">Tonight&apos;s lineup</span>
-          <span className="block text-sm text-[var(--muted-fg)]">Set who plays where and post it to Discord.</span>
+          <span className="block font-bold">Lineup</span>
+          <span className="block text-sm text-[var(--muted-fg)]">Set who plays where, for tonight or a game later this week, and post it to Discord.</span>
         </span>
         <span className="text-sm font-semibold text-[var(--accent-blue)]">Open</span>
       </button>
@@ -119,9 +155,68 @@ export function LineupCard({ roster: eaRoster, handles: saved }: { roster: Lineu
   return (
     <div className="my-4 rounded-2xl border border-[var(--border)] p-4">
       <div className="flex items-center justify-between gap-2">
-        <h2 className="font-bold">🏒 Tonight&apos;s lineup</h2>
+        <h2 className="font-bold">🏒 Lineup</h2>
         <button onClick={() => setOpen(false)} className="text-sm text-[var(--muted-fg)]">Close</button>
       </div>
+
+      {/* The game: ECL (ECL stats, opponent) or public (public stats), and when. */}
+      <div className="mt-3 grid grid-cols-2 gap-1 rounded-full border border-[var(--card-border)] p-1 text-sm font-semibold">
+        {([false, true] as const).map((v) => (
+          <button key={String(v)} onClick={() => setEcl(v)} className={`rounded-full py-1.5 ${ecl === v ? "bg-[var(--accent-blue)] text-[#04101f]" : "text-[var(--muted-fg)]"}`}>
+            {v ? "🏆 ECL game" : "🌐 Public games"}
+          </button>
+        ))}
+      </div>
+      <p className="mt-1.5 text-xs text-[var(--muted-fg)]">
+        {ecl ? "The post shows who we play and everyone's ECL stats." : "The post shows everyone's stats from public games."} Discord counts down to puck drop.
+      </p>
+
+      {ecl && (
+        <>
+          {eclGames.length > 0 && (
+            <div className="no-scrollbar -mx-4 mt-2 flex gap-1.5 overflow-x-auto px-4">
+              {eclGames.map((g) => {
+                const on = date === g.day && when.startsWith(g.time) && opponent === g.opponent;
+                return (
+                  <button
+                    key={`${g.opponent}-${g.gameNo}-${g.day}`}
+                    onClick={() => pickEclGame(g)}
+                    className={`shrink-0 rounded-xl border px-3 py-1.5 text-left text-xs ${on ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-[#04101f]" : "border-[var(--card-border)]"}`}
+                  >
+                    <span className="block font-bold">vs {g.opponent}</span>
+                    <span className={on ? "" : "text-[var(--muted-fg)]"}>
+                      {dayText(g.day)} {g.time} · game {g.gameNo}/{g.of}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          <input className={`${input} mt-2`} value={opponent} maxLength={60} onChange={(e) => setOpponent(e.target.value)} placeholder="Opponent" aria-label="Opponent" />
+        </>
+      )}
+
+      <h3 className="mt-4 text-sm font-semibold">Game day</h3>
+      <div className="no-scrollbar -mx-4 mt-1.5 flex gap-1.5 overflow-x-auto px-4">
+        {days.map((d) => (
+          <button key={d.key} onClick={() => setDate(d.key)} className={`shrink-0 rounded-full border px-3 py-1 text-xs font-semibold ${date === d.key ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-[#04101f]" : "border-[var(--card-border)]"}`}>
+            {d.label}
+          </button>
+        ))}
+        {!days.some((d) => d.key === date) && (
+          <span className="shrink-0 rounded-full border border-[var(--accent-blue)] bg-[var(--accent-blue)] px-3 py-1 text-xs font-semibold text-[#04101f]">{dayText(date)}</span>
+        )}
+      </div>
+
+      <h3 className="mt-4 text-sm font-semibold">Puck drop (CET)</h3>
+      <div className="mt-1.5 flex flex-wrap gap-1.5">
+        {PUCK_DROP_TIMES.map((t) => (
+          <button key={t} onClick={() => setWhen(t)} className={`rounded-full border px-3 py-1 text-xs font-semibold ${when === t ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-[#04101f]" : "border-[var(--card-border)]"}`}>
+            {t.replace(" CET", "")}
+          </button>
+        ))}
+      </div>
+      <input className={`${input} mt-2`} value={when} maxLength={40} onChange={(e) => setWhen(e.target.value)} placeholder="20:00 CET" aria-label="Puck drop" />
 
       {/* The rink: forwards up top, D behind the blue line, the goalie in the crease. */}
       <div className="relative mt-3 overflow-hidden rounded-t-2xl rounded-b-[5rem] border-4 border-[#c9d6e3] bg-[#eef6fc] px-2 pt-3 pb-8 text-[#0b1628]">
@@ -171,16 +266,6 @@ export function LineupCard({ roster: eaRoster, handles: saved }: { roster: Lineu
             );
           })}
       </div>
-
-      <h3 className="mt-4 text-sm font-semibold">Puck drop</h3>
-      <div className="mt-1.5 flex flex-wrap gap-1.5">
-        {PUCK_DROP_TIMES.map((t) => (
-          <button key={t} onClick={() => setWhen(t)} className={`rounded-full border px-3 py-1 text-xs font-semibold ${when === t ? "border-[var(--accent-blue)] bg-[var(--accent-blue)] text-[#04101f]" : "border-[var(--card-border)]"}`}>
-            {t.replace(" CET", "")}
-          </button>
-        ))}
-      </div>
-      <input className={`${input} mt-2`} value={when} maxLength={40} onChange={(e) => setWhen(e.target.value)} placeholder="20:00 CET" aria-label="Puck drop" />
 
       <h3 className="mt-4 text-sm font-semibold">Note (optional)</h3>
       <textarea className={`${input} mt-1.5`} rows={2} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Warm-up lobby opens 19:50" />

@@ -5,7 +5,9 @@ import { z } from "zod";
 import type { Db } from "@/db/client";
 import { discordHandles } from "@/db/schema";
 import { sendWebhook, type ImageFile } from "@/lib/discord/webhook";
-import { type Handle, MAX_BENCH, SLOTS, type SlotKey } from "@/lib/discord/lineupSlots";
+import type { EclView } from "@/lib/ecl/model";
+import { clockTime, DAY_KEY, dayKey, dayLabel, type EclGameChoice, type Handle, kickoffAt, MAX_BENCH, SLOTS, type SlotKey } from "@/lib/discord/lineupSlots";
+import { type StatLines, statFor } from "@/lib/discord/lineupStats";
 
 export { MAX_BENCH, SLOTS, type Handle, type SlotKey };
 
@@ -28,7 +30,18 @@ export type LineupPlayer = z.input<typeof player>;
 type CleanPlayer = z.output<typeof player>;
 
 const lineupSchema = z.object({
+  /** The game day, "2026-12-16" (Amsterdam). Empty means tonight. */
+  date: z
+    .string()
+    .trim()
+    .max(10)
+    .default("")
+    .transform((d) => (DAY_KEY.test(d) ? d : "")),
+  /** Puck drop, "20:00 CET". */
   when: z.string().trim().max(40).default(""),
+  /** An ECL game (ECL stats and the opponent) or a public one (public stats). */
+  ecl: z.boolean().default(false),
+  opponent: z.string().trim().max(60).default(""),
   note: z.string().trim().max(300).default(""),
   slots: z.object(Object.fromEntries(SLOTS.map((s) => [s.key, player.optional()])) as Record<SlotKey, z.ZodOptional<typeof player>>),
   bench: z.array(player).max(MAX_BENCH).default([]),
@@ -50,14 +63,36 @@ const mention = (p: CleanPlayer) => (p.discordId ? ` · <@${p.discordId}>` : p.h
 // Gamertags go in as plain text: no markdown tricks or pings from a name.
 const plain = (s: string) => s.replace(/[\\*_~`|<>]/g, (c) => `\\${c}`);
 
-export function lineupMessage(l: CleanLineup): { content: string; userIds: string[] } {
-  const rows: string[] = [`🏒 **Tonight's lineup**${l.when ? ` · ${plain(l.when)}` : ""}`, ""];
+/** What the post leads with: which day, when the puck drops, and who it's against (ECL only). */
+export function lineupHeadline(l: CleanLineup, now = new Date()) {
+  const today = dayKey(now);
+  const day = l.date || today;
+  const { short, tonight } = dayLabel(day, today);
+  const title = tonight ? "Tonight's lineup" : short === "Tomorrow" ? "Tomorrow's lineup" : `Lineup for ${short}`;
+  return { title, day: short, tonight, kickoff: kickoffAt(day, l.when), opponent: l.ecl ? l.opponent : "" };
+}
+
+export function lineupMessage(l: CleanLineup, opts: { now?: Date; stats?: StatLines } = {}): { content: string; userIds: string[] } {
+  const h = lineupHeadline(l, opts.now);
+  const stats = opts.stats ?? {};
+  const against = h.opponent ? ` · 🆚 **${plain(h.opponent)}**` : "";
+  const rows: string[] = [`🏒 **${h.title}**${against}${l.ecl ? " · ECL" : ""}`];
+  if (h.kickoff) {
+    // Discord shows these in each reader's own time zone, and the second one counts down ("in 2 hours").
+    const t = Math.floor(h.kickoff.getTime() / 1000);
+    rows.push(`⏱️ Puck drop <t:${t}:${h.tonight ? "t" : "F"}> · <t:${t}:R>`);
+  } else if (l.when) rows.push(`⏱️ ${plain(l.when)}`);
+  rows.push("");
+  let anyStats = false;
   for (const s of SLOTS) {
     const p = l.slots[s.key];
-    rows.push(`\`${s.key.padEnd(2)}\` ${p ? `**${plain(p.name)}**${mention(p)}` : "_open_"}`);
+    const stat = p ? statFor(stats, p.eaPlayerId, s.key === "G") : "";
+    anyStats ||= !!stat;
+    rows.push(`\`${s.key.padEnd(2)}\` ${p ? `**${plain(p.name)}**${mention(p)}${stat ? ` · _${stat}_` : ""}` : "_open_"}`);
   }
   if (l.bench.length) rows.push("", `🪑 **Bench:** ${l.bench.map((p) => `${plain(p.name)}${mention(p)}`).join(", ")}`);
   if (l.note) rows.push("", plain(l.note));
+  if (anyStats) rows.push("", `-# 📊 Stats from our ${l.ecl ? "ECL" : "public"} games`);
   const userIds = [...new Set(everyoneIn(l).map((p) => p.discordId).filter(Boolean))];
   return { content: rows.join("\n").slice(0, 2000), userIds };
 }
@@ -90,6 +125,25 @@ export async function saveHandles(db: Db, l: CleanLineup): Promise<void> {
     const values = { eaPlayerId: p.eaPlayerId!, handle: p.handle, discordId: p.discordId || null, updatedAt: new Date() };
     await db.insert(discordHandles).values(values).onConflictDoUpdate({ target: discordHandles.eaPlayerId, set: values });
   }
+}
+
+/**
+ * Our unplayed ECL games, soonest first, for the lineup's game picker. A game whose date has
+ * passed (not played yet, so moved) is offered for today at its usual time.
+ */
+export function upcomingEclGames(view: EclView, now: Date, max = 8): EclGameChoice[] {
+  const today = dayKey(now);
+  return view.fixtures
+    .flatMap((f) =>
+      f.slots.map((s, i) => ({ s, i, f })).filter(({ s }) => s.status === "scheduled" || s.status === "overdue"),
+    )
+    .sort((a, b) => a.s.matchup.date.localeCompare(b.s.matchup.date))
+    .slice(0, max)
+    .map(({ s, i, f }) => {
+      const at = new Date(s.matchup.date);
+      const day = dayKey(at);
+      return { day: day < today ? today : day, time: clockTime(at), opponent: f.opponent.name, gameNo: i + 1, of: f.slots.length };
+    });
 }
 
 export type LineupResult = { status: "posted" | "error"; detail?: string };
@@ -134,8 +188,15 @@ export async function resolveDiscordIds(
 }
 
 /** One message: the lineup text, with the rink picture attached. Pings only the players in it. */
-export async function postLineup(deps: { webhookUrl: string; lineup: CleanLineup; image: ImageFile | null; fetch?: typeof fetch }): Promise<LineupResult> {
-  const { content, userIds } = lineupMessage(deps.lineup);
+export async function postLineup(deps: {
+  webhookUrl: string;
+  lineup: CleanLineup;
+  image: ImageFile | null;
+  stats?: StatLines;
+  now?: Date;
+  fetch?: typeof fetch;
+}): Promise<LineupResult> {
+  const { content, userIds } = lineupMessage(deps.lineup, { now: deps.now, stats: deps.stats });
   try {
     await sendWebhook(deps.webhookUrl, content, deps.image ? [deps.image] : [], deps.fetch, { parse: [], users: userIds });
     return { status: "posted" };
