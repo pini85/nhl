@@ -18,7 +18,8 @@ export const cleanDiscordId = (s: string | undefined) => {
 };
 
 const player = z.object({
-  eaPlayerId: z.string().regex(/^\d{1,20}$/).optional(),
+  // An EA player id, or "discord:<gamertag>" for someone from our Discord who has no games for us yet.
+  eaPlayerId: z.string().regex(/^(\d{1,20}|discord:[\w.-]{1,40})$/).optional(),
   name: z.string().trim().min(1).max(40),
   handle: z.string().max(40).optional().transform(cleanHandle),
   discordId: z.string().max(40).optional().transform(cleanDiscordId),
@@ -43,7 +44,9 @@ export function parseLineup(input: unknown): CleanLineup | null {
   return filled ? r.data : null;
 }
 
-const mention = (p: CleanPlayer) => (p.discordId ? ` · <@${p.discordId}>` : p.handle ? ` · @${p.handle}` : "");
+const everyoneIn = (l: CleanLineup) => [...SLOTS.map((s) => l.slots[s.key]), ...l.bench].filter((p): p is CleanPlayer => !!p);
+
+const mention = (p: CleanPlayer) => (p.discordId ? ` · <@${p.discordId}>` : p.handle ? ` · @${plain(p.handle)}` : "");
 // Gamertags go in as plain text: no markdown tricks or pings from a name.
 const plain = (s: string) => s.replace(/[\\*_~`|<>]/g, (c) => `\\${c}`);
 
@@ -55,8 +58,7 @@ export function lineupMessage(l: CleanLineup): { content: string; userIds: strin
   }
   if (l.bench.length) rows.push("", `🪑 **Bench:** ${l.bench.map((p) => `${plain(p.name)}${mention(p)}`).join(", ")}`);
   if (l.note) rows.push("", plain(l.note));
-  const everyone = [...SLOTS.map((s) => l.slots[s.key]), ...l.bench].filter((p): p is CleanPlayer => !!p);
-  const userIds = [...new Set(everyone.map((p) => p.discordId).filter(Boolean))];
+  const userIds = [...new Set(everyoneIn(l).map((p) => p.discordId).filter(Boolean))];
   return { content: rows.join("\n").slice(0, 2000), userIds };
 }
 
@@ -83,8 +85,7 @@ export async function loadHandles(db: Db): Promise<Record<string, Handle>> {
 /** Remembers each roster player's Discord name for next time. */
 export async function saveHandles(db: Db, l: CleanLineup): Promise<void> {
   await ensureHandles(db);
-  const everyone = [...SLOTS.map((s) => l.slots[s.key]), ...l.bench].filter((p): p is CleanPlayer => !!p?.eaPlayerId);
-  for (const p of everyone) {
+  for (const p of everyoneIn(l).filter((p) => p.eaPlayerId)) {
     if (!p.handle && !p.discordId) continue;
     const values = { eaPlayerId: p.eaPlayerId!, handle: p.handle, discordId: p.discordId || null, updatedAt: new Date() };
     await db.insert(discordHandles).values(values).onConflictDoUpdate({ target: discordHandles.eaPlayerId, set: values });
@@ -92,6 +93,45 @@ export async function saveHandles(db: Db, l: CleanLineup): Promise<void> {
 }
 
 export type LineupResult = { status: "posted" | "error"; detail?: string };
+
+/** Players who'll show an @name but won't get a ping: Discord only pings by user id. */
+export function unpinged(l: CleanLineup): string[] {
+  return everyoneIn(l)
+    .filter((p) => !p.discordId)
+    .map((p) => p.name);
+}
+
+/**
+ * Fills in missing user ids from the Discord names, with a bot that's in our server
+ * (DISCORD_BOT_TOKEN + DISCORD_GUILD_ID). A webhook can't turn "@name" into a ping by itself.
+ * Matches the username, display name or server nickname exactly (case aside); anything unsure stays as it was.
+ */
+export async function resolveDiscordIds(
+  l: CleanLineup,
+  deps: { token: string; guildId: string; fetch?: typeof fetch },
+): Promise<CleanLineup> {
+  const fetcher = deps.fetch ?? fetch;
+  const found = new Map<string, string>();
+  const lookup = async (handle: string) => {
+    const key = handle.toLowerCase();
+    if (found.has(key)) return found.get(key)!;
+    const url = `https://discord.com/api/v10/guilds/${deps.guildId}/members/search?query=${encodeURIComponent(handle)}&limit=10`;
+    const res = await fetcher(url, { headers: { authorization: `Bot ${deps.token}` } });
+    if (!res.ok) throw new Error(`Discord member search answered ${res.status}: ${await res.text().catch(() => "")}`);
+    const members = (await res.json()) as { nick?: string | null; user: { id: string; username: string; global_name?: string | null } }[];
+    const names = (m: (typeof members)[number]) => [m.user.username, m.user.global_name, m.nick].filter(Boolean).map((n) => n!.toLowerCase());
+    const hits = members.filter((m) => names(m).includes(key));
+    const id = hits.length === 1 ? cleanDiscordId(hits[0].user.id) : "";
+    found.set(key, id);
+    return id;
+  };
+  const fill = async (p: CleanPlayer | undefined) => (p && p.handle && !p.discordId ? { ...p, discordId: await lookup(p.handle) } : p);
+  const slots = { ...l.slots };
+  for (const s of SLOTS) slots[s.key] = await fill(l.slots[s.key]);
+  const bench: CleanPlayer[] = [];
+  for (const p of l.bench) bench.push((await fill(p))!);
+  return { ...l, slots, bench };
+}
 
 /** One message: the lineup text, with the rink picture attached. Pings only the players in it. */
 export async function postLineup(deps: { webhookUrl: string; lineup: CleanLineup; image: ImageFile | null; fetch?: typeof fetch }): Promise<LineupResult> {

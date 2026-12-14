@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Db } from "@/db/client";
-import { cleanDiscordId, lineupMessage, loadHandles, parseLineup, postLineup, saveHandles } from "@/lib/discord/lineup";
-import { withKnownHandles } from "@/lib/discord/lineupSlots";
+import { cleanDiscordId, lineupMessage, loadHandles, parseLineup, postLineup, resolveDiscordIds, saveHandles, unpinged } from "@/lib/discord/lineup";
+import { discordOnlyPlayers, withKnownHandles } from "@/lib/discord/lineupSlots";
 import { createTestDb } from "../helpers/db";
 
 const sample = {
@@ -68,6 +68,9 @@ describe("handles", () => {
 });
 
 describe("withKnownHandles", () => {
+  it("knows David's goalie gamertag", () => {
+    expect(withKnownHandles([{ eaPlayerId: "9", name: "david921" }], {})).toEqual({ "9": { handle: "davidhallaert", discordId: "" } });
+  });
   it("fills in Discord names by gamertag, but a saved one wins", () => {
     const roster = [
       { eaPlayerId: "1", name: "PePezki_" },
@@ -78,5 +81,47 @@ describe("withKnownHandles", () => {
       "1": { handle: "pepe2pepe", discordId: "" },
       "2": { handle: "pooks", discordId: "" },
     });
+  });
+});
+
+describe("discordOnlyPlayers", () => {
+  it("offers our Discord guys who aren't in the EA roster, and they keep their Discord name", () => {
+    const roster = [{ eaPlayerId: "1", name: "PePezki_", position: "defenseMen" }];
+    const extra = discordOnlyPlayers(roster);
+    expect(extra).toContainEqual({ eaPlayerId: "discord:david921", name: "david921", position: "" });
+    expect(extra.some((p) => p.name === "pepezki_")).toBe(false);
+    expect(withKnownHandles([...roster, ...extra], {})["discord:david921"]).toEqual({ handle: "davidhallaert", discordId: "" });
+  });
+  it("can go in the lineup and have its Discord name saved", async () => {
+    const l = parseLineup({ slots: { G: { eaPlayerId: "discord:david921", name: "david921", handle: "davidhallaert", discordId: "223456789012345678" } }, bench: [] })!;
+    expect(l.slots.G?.eaPlayerId).toBe("discord:david921");
+    const db = await createTestDb();
+    await saveHandles(db, l);
+    expect((await loadHandles(db))["discord:david921"]).toEqual({ handle: "davidhallaert", discordId: "223456789012345678" });
+  });
+});
+
+describe("pings", () => {
+  it("names who won't be pinged", () => {
+    expect(unpinged(parseLineup(sample)!)).toEqual(["Guest *Goalie*", "IcyMike"]);
+  });
+  it("looks up missing user ids by Discord name, only on an exact match", async () => {
+    const fetch = vi.fn(async (url: string) => {
+      const q = new URL(url).searchParams.get("query");
+      const members =
+        q === "wall"
+          ? [
+              { nick: null, user: { id: "323456789012345678", username: "wall", global_name: "The Wall" } },
+              { nick: null, user: { id: "423456789012345678", username: "wallace", global_name: null } },
+            ]
+          : [];
+      return new Response(JSON.stringify(members), { status: 200 });
+    });
+    const l = await resolveDiscordIds(parseLineup({ ...sample, bench: [{ name: "IcyMike", handle: "icy" }] })!, { token: "t", guildId: "1", fetch: fetch as unknown as typeof globalThis.fetch });
+    expect(l.slots.G?.discordId).toBe("323456789012345678");
+    expect(l.slots.C?.discordId).toBe("123456789012345678");
+    expect(l.bench[0].discordId).toBe("");
+    expect(fetch).toHaveBeenCalledTimes(2); // C already had an id
+    expect(lineupMessage(l).userIds).toEqual(["123456789012345678", "323456789012345678"]);
   });
 });
