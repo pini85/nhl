@@ -7,10 +7,13 @@ import { PollButton } from "@/components/club/PollButton";
 import { PlayerProfile } from "@/components/club/PlayerProfile";
 import { PickerToggle, RosterPicker } from "@/components/club/RosterPicker";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ADMIN_PLAYER_ID, CLUB_ID } from "@/lib/config";
+import { ADMIN_PLAYER_ID, CLUB_ID, CLUB_NAME } from "@/lib/config";
 import { getExtraStats, getGames, getOurLines } from "@/lib/data/club";
 import { getDb } from "@/db/client";
-import { type Handle, loadHandles } from "@/lib/discord/lineup";
+import { getEcl } from "@/lib/data/ecl";
+import { type Handle, loadHandles, upcomingEclGames } from "@/lib/discord/lineup";
+import type { EclGameChoice } from "@/lib/discord/lineupSlots";
+import { buildEcl } from "@/lib/ecl/model";
 import { getMe, requestTime } from "@/lib/me-server";
 import { activeStreaks, lastNight, rosterChoices } from "@/lib/stats/personal";
 
@@ -36,6 +39,10 @@ async function MeContent() {
     const admin = me.playerId === ADMIN_PLAYER_ID;
     // Only the admin's page reads Discord names; a database hiccup just leaves them blank.
     const handles: Record<string, Handle> = admin ? await loadHandles(getDb()).catch(() => ({})) : {};
+    // The admin's lineup can be for an upcoming ECL game: those come from the ECL schedule (none if it can't be read).
+    const ecl = admin ? await getEcl().catch(() => null) : null;
+    const view = ecl ? buildEcl(ecl, games, CLUB_ID, CLUB_NAME, now) : null;
+    const eclGames: EclGameChoice[] = view ? upcomingEclGames(view, now) : [];
     return (
       <>
         {onboarding}
@@ -47,7 +54,7 @@ async function MeContent() {
               {admin && (
                 <>
                   <PollButton />
-                  <LineupCard roster={[...main, ...rest].map(({ eaPlayerId, name, position }) => ({ eaPlayerId, name, position }))} handles={handles} />
+                  <LineupCard roster={[...main, ...rest].map(({ eaPlayerId, name, position }) => ({ eaPlayerId, name, position }))} handles={handles} eclGames={eclGames} />
                 </>
               )}
               <MomentCards onlyMine title="Your moments" />

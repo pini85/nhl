@@ -1,9 +1,10 @@
 // The lineup picture for Discord: a half rink seen from above, each player standing in their spot,
-// with their gamertag and Discord handle. Drawn with Satori (next/og) like the recap images:
+// with their gamertag, Discord handle and stats line (ECL or public games), and the opponent for an ECL game. Drawn with Satori (next/og) like the recap images:
 // flexbox and inline styles only, and every element with several children needs display: flex. No emoji.
 import { C, W, loadAssets, png } from "@/lib/discord/previewImages";
 import { CLUB_NAME } from "@/lib/config";
-import type { CleanLineup } from "@/lib/discord/lineup";
+import { type CleanLineup, lineupHeadline } from "@/lib/discord/lineup";
+import { type StatLines, statFor } from "@/lib/discord/lineupStats";
 import { SLOTS, type SlotKey } from "@/lib/discord/lineupSlots";
 import type { ImageFile } from "@/lib/discord/webhook";
 
@@ -69,7 +70,7 @@ const initials = (name: string) =>
     .map((w) => w[0]!.toUpperCase())
     .join("") || "?";
 
-function Token({ slot, name, handle }: { slot: SlotKey; name?: string; handle?: string }) {
+function Token({ slot, name, handle, stat }: { slot: SlotKey; name?: string; handle?: string; stat?: string }) {
   const [px, py] = SPOT[slot];
   const color = SLOT_COLOR[slot];
   const box = 300;
@@ -111,22 +112,36 @@ function Token({ slot, name, handle }: { slot: SlotKey; name?: string; handle?: 
           {name ?? "Open"}
         </div>
         {handle ? <div style={{ display: "flex", fontSize: 22, fontWeight: 700, color: DISCORD, maxWidth: box - 36, overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis" }}>@{handle}</div> : null}
+        {stat ? (
+          <div style={{ display: "flex", marginTop: 4, padding: "3px 12px", borderRadius: 999, background: "rgba(255,255,255,0.08)", fontSize: 19, fontWeight: 700, color: C.text }}>{stat}</div>
+        ) : null}
       </div>
     </div>
   );
 }
 
-export async function lineupImage(l: CleanLineup): Promise<ImageFile> {
+export async function lineupImage(l: CleanLineup, opts: { now?: Date; stats?: StatLines } = {}): Promise<ImageFile> {
   const { logo } = await loadAssets();
+  const h = lineupHeadline(l, opts.now);
+  const stats = opts.stats ?? {};
   const bench = l.bench;
-  const height = 44 + 150 + RH + 40 + (bench.length ? 130 : 0) + 44;
+  const head = h.opponent ? 200 : 150;
+  const height = 44 + head + RH + 40 + (bench.length ? 130 : 0) + 44;
   const node = (
     <div style={{ width: W, height, display: "flex", flexDirection: "column", padding: "44px 56px", background: C.bg, backgroundColor: "#070b14", color: C.text, fontFamily: "Geist" }}>
-      <div style={{ display: "flex", alignItems: "center", height: 150 }}>
+      <div style={{ display: "flex", alignItems: "center", height: head }}>
         {logo ? <img src={logo} alt="" width={110} height={110} style={{ borderRadius: 24, marginRight: 28 }} /> : null}
         <div style={{ display: "flex", flexDirection: "column", flex: 1 }}>
-          <div style={{ display: "flex", fontSize: 22, fontWeight: 700, letterSpacing: 5, color: C.us, textTransform: "uppercase" }}>Tonight&apos;s lineup</div>
+          <div style={{ display: "flex", fontSize: 22, fontWeight: 700, letterSpacing: 5, color: C.us, textTransform: "uppercase" }}>
+            {`${h.title}${l.ecl ? " · ECL" : ""}`}
+          </div>
           <div style={{ display: "flex", fontSize: 60, fontWeight: 900, lineHeight: 1.05 }}>{CLUB_NAME}</div>
+          {h.opponent ? (
+            <div style={{ display: "flex", alignItems: "baseline", marginTop: 6 }}>
+              <div style={{ display: "flex", fontSize: 28, fontWeight: 900, color: C.them, marginRight: 14 }}>VS</div>
+              <div style={{ display: "flex", fontSize: 40, fontWeight: 900, color: C.text, maxWidth: 560, overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis" }}>{h.opponent}</div>
+            </div>
+          ) : null}
         </div>
         {l.when ? (
           <div style={{ display: "flex", padding: "14px 26px", borderRadius: 999, background: "rgba(92,200,255,0.14)", border: `2px solid ${C.us}`, fontSize: 30, fontWeight: 900, color: C.us }}>{l.when}</div>
@@ -136,7 +151,7 @@ export async function lineupImage(l: CleanLineup): Promise<ImageFile> {
         <Rink />
         {SLOTS.map((s) => {
           const p = l.slots[s.key];
-          return <Token key={s.key} slot={s.key} name={p?.name} handle={p?.handle || undefined} />;
+          return <Token key={s.key} slot={s.key} name={p?.name} handle={p?.handle || undefined} stat={statFor(stats, p?.eaPlayerId, s.key === "G") || undefined} />;
         })}
       </div>
       {bench.length ? (
