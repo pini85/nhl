@@ -86,9 +86,10 @@ export function LineupCard({
   }, [slots, bench, when, note, date, ecl, opponent]);
   const days = nextDays(new Date(today + "T12:00:00Z"));
   const dayText = (key: string) => dayLabel(key, today).short.replace("Tonight", "Today");
+  // Picking an ECL game sets who it's against and the day, but not the time: we often play
+  // warm-up games first, so puck drop for the lineup is whatever the admin sets.
   const pickEclGame = (g: EclGameChoice) => {
     setDate(g.day);
-    setWhen(`${g.time} CET`);
     setOpponent(g.opponent);
   };
   const result = answer?.sig === sig ? answer : null;
@@ -168,7 +169,9 @@ export function LineupCard({
         ))}
       </div>
       <p className="mt-1.5 text-xs text-[var(--muted-fg)]">
-        {ecl ? "The post shows who we play and everyone's ECL stats." : "The post shows everyone's stats from public games."} Discord counts down to puck drop, and when it hits zero everyone gets told to get to the dressing room.
+        {ecl
+          ? "Pick the ECL game for the opponent; puck drop is whatever time you set (warm-up games included). The post shows who we play and everyone's ECL stats."
+          : "The post shows everyone's stats from public games."} Discord counts down to puck drop, and when it hits zero everyone gets told to get to the dressing room.
       </p>
 
       {ecl && (
@@ -176,7 +179,7 @@ export function LineupCard({
           {eclGames.length > 0 && (
             <div className="no-scrollbar -mx-4 mt-2 flex gap-1.5 overflow-x-auto px-4">
               {eclGames.map((g) => {
-                const on = date === g.day && when.startsWith(g.time) && opponent === g.opponent;
+                const on = date === g.day && opponent === g.opponent;
                 return (
                   <button
                     key={`${g.opponent}-${g.gameNo}-${g.day}`}
@@ -185,7 +188,7 @@ export function LineupCard({
                   >
                     <span className="block font-bold">vs {g.opponent}</span>
                     <span className={on ? "" : "text-[var(--muted-fg)]"}>
-                      {dayText(g.day)} {g.time} · game {g.gameNo}/{g.of}
+                      {dayText(g.day)} · scheduled {g.time} · game {g.gameNo}/{g.of}
                     </span>
                   </button>
                 );
