@@ -6,6 +6,8 @@ import { ADMIN_PLAYER_ID, CLUB_ID } from "@/lib/config";
 import { getExtraStats, getGames, getOurLines } from "@/lib/data/club";
 import { getEclMatchIds } from "@/lib/data/ecl";
 import { type CleanLineup, type Lineup, type LineupResult, parseLineup, postLineup, resolveDiscordIds, saveHandles, unpinged } from "@/lib/discord/lineup";
+import { saveBell } from "@/lib/discord/bell";
+import { clockTime } from "@/lib/discord/lineupSlots";
 import { lineupStats, type StatLines } from "@/lib/discord/lineupStats";
 import { postGameNightPoll, type PollResult } from "@/lib/discord/poll";
 import { PLAYER_COOKIE } from "@/lib/me";
@@ -78,9 +80,13 @@ export async function postLineupAction(input: Lineup): Promise<LineupResult | { 
     .catch((e) => (console.error("lineup image:", e), null));
   const result = await postLineup({ webhookUrl, lineup, image, stats });
   if (result.detail) console.error("lineup:", result.detail);
+  if (result.status !== "posted") return result;
+  const notes: string[] = [];
+  // When the countdown runs out, everyone gets told to get to the dressing room.
+  const bell = await saveBell(getDb(), lineup).catch((e) => (console.error("lineup bell:", e), undefined));
+  if (bell) notes.push(`🔔 Dressing room call goes out at ${clockTime(bell)} CET.`);
+  else if (bell === undefined) notes.push("Couldn't set the dressing room call.");
   const missed = unpinged(lineup);
-  if (result.status === "posted" && missed.length) {
-    return { ...result, detail: `Not pinged (no Discord user ID): ${missed.join(", ")}. Add their IDs below and they'll be pinged next time.` };
-  }
-  return result;
+  if (missed.length) notes.push(`Not pinged (no Discord user ID): ${missed.join(", ")}. Add their IDs below and they'll be pinged next time.`);
+  return notes.length ? { ...result, detail: notes.join(" ") } : result;
 }

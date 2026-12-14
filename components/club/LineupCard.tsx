@@ -168,7 +168,7 @@ export function LineupCard({
         ))}
       </div>
       <p className="mt-1.5 text-xs text-[var(--muted-fg)]">
-        {ecl ? "The post shows who we play and everyone's ECL stats." : "The post shows everyone's stats from public games."} Discord counts down to puck drop.
+        {ecl ? "The post shows who we play and everyone's ECL stats." : "The post shows everyone's stats from public games."} Discord counts down to puck drop, and when it hits zero everyone gets told to get to the dressing room.
       </p>
 
       {ecl && (

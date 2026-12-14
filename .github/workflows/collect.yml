@@ -45,7 +45,7 @@ jobs:
     needs: gate
     if: needs.gate.outputs.mode != 'off'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -54,6 +54,14 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # When a posted lineup's countdown is about to run out (within 15 minutes), waits for puck drop and
+      # tells everyone to get to the dressing room. First, so collecting can't make it late. Never blocks collecting.
+      - name: Discord dressing room bell
+        continue-on-error: true
+        run: pnpm discord:bell
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
       - id: collect
         run: pnpm collect:ci
         env:
