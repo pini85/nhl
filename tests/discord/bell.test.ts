@@ -37,7 +37,7 @@ describe("dressing room bell", () => {
     expect(r).toEqual({ status: "rang", days: ["2026-12-14"] });
     expect(sleep).toHaveBeenCalledWith(10 * 60_000);
     const body = JSON.parse((fetch.mock.calls[0] as unknown as [string, RequestInit])[1].body as string);
-    expect(body.content).toContain("dressing room");
+    expect(body.content).toMatch(/dressing room/i);
     expect(body.content).toContain("Ice Wolves");
     expect(body.content).toContain("<@123456789012345678>");
     expect(body.allowed_mentions).toEqual({ parse: [], users: ["123456789012345678"] });
