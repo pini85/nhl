@@ -240,3 +240,14 @@ export const discordHandles = pgTable("discord_handles", {
   discordId: text("discord_id"),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+// The "get to the dressing room" message for a posted lineup: one per game day, sent by the
+// collector run that reaches puck drop. Re-posting the lineup for that day replaces it.
+export const lineupBells = pgTable("lineup_bells", {
+  day: text("day").primaryKey(),
+  kickoff: timestamp("kickoff", { withTimezone: true }).notNull(),
+  opponent: text("opponent").notNull().default(""),
+  userIds: text("user_ids").notNull().default(""),
+  sentAt: timestamp("sent_at", { withTimezone: true }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
