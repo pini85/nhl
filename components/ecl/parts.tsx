@@ -23,6 +23,15 @@ export function TeamLogo({ team, size = 28 }: { team: SgTeam; size?: number }) {
   );
 }
 
+/** A team's name, linking to its ECL stats. */
+export function TeamName({ team, className }: { team: SgTeam; className?: string }) {
+  return (
+    <Link href={`/ecl/${team.id}`} className={cn("active:text-[var(--accent-blue)]", className)}>
+      {team.name}
+    </Link>
+  );
+}
+
 const STATUS: Record<SlotStatus, { label: string; cls: string }> = {
   entered: { label: "on sportsgamer", cls: "text-[var(--muted-fg)]" },
   needs_entry: { label: "stats not entered", cls: "text-[var(--otl-fg)]" },
@@ -107,10 +116,10 @@ function StandingRow({ row, pos, me, live, changed }: { row: SgStanding; pos: nu
     <tr className={cn("border-t border-[var(--card-border)] text-center", me && "bg-[rgba(92,200,255,0.12)] font-bold")}>
       <td className="py-1.5 text-left text-[var(--muted-fg)]">{pos}</td>
       <td className="py-1.5 text-left">
-        <span className="flex items-center gap-1.5">
+        <Link href={`/ecl/${row.team.id}`} className="flex items-center gap-1.5 active:text-[var(--accent-blue)]">
           <TeamLogo team={row.team} size={18} />
           <span className="max-w-[9.5rem] truncate">{row.team.name}</span>
-        </span>
+        </Link>
       </td>
       <td className="px-1">{row.gp}</td>
       <td className="px-1">{row.wins}</td>

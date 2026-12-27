@@ -4,7 +4,7 @@ import { RelativeTime } from "@/components/club/RelativeTime";
 import { Section, EmptyState } from "@/components/club/Section";
 import { StatTile } from "@/components/club/StatTile";
 import { Skeleton } from "@/components/ui/skeleton";
-import { SlotRow, StandingsTable, TeamLogo, fixtureRecord } from "@/components/ecl/parts";
+import { SlotRow, StandingsTable, TeamLogo, TeamName, fixtureRecord } from "@/components/ecl/parts";
 import { CLUB_ID, CLUB_NAME } from "@/lib/config";
 import { getGames, getOurLines, getSnapshot } from "@/lib/data/club";
 import { getEcl } from "@/lib/data/ecl";
@@ -128,7 +128,7 @@ async function EclContent() {
             <div key={f.opponent.id} className="border-t border-[var(--card-border)] py-1.5">
               <div className="flex items-center gap-2 text-sm font-semibold">
                 <TeamLogo team={f.opponent} size={22} />
-                <span className="min-w-0 flex-1 truncate">{f.opponent.name}</span>
+                <TeamName team={f.opponent} className="min-w-0 flex-1 truncate" />
                 {rec && <span className="tabular text-xs text-[var(--muted-fg)]">{rec}</span>}
               </div>
               {f.slots.map((s, i) => (
@@ -166,7 +166,7 @@ function NextUp({ view }: { view: EclView }) {
       <div className="flex items-center gap-3">
         <TeamLogo team={f.opponent} size={48} />
         <div className="min-w-0 flex-1">
-          <div className="truncate font-bold">{f.opponent.name}</div>
+          <TeamName team={f.opponent} className="block truncate font-bold" />
           {row && (
             <div className="tabular text-[11px] text-[var(--muted-fg)]">
               {ordinal(idx + 1)} · {row.points} pts · {row.wins + row.otWins}-{row.otLosses + row.losses} · GF {row.goalsFor} GA {row.goalsAgainst}

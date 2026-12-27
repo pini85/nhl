@@ -27,6 +27,8 @@ export type SgStanding = {
   goalsFor: number;
   goalsAgainst: number;
   streak: string;
+  /** Box score totals over the games in the table. */
+  box?: { shots: number; hits: number; pim: number; ppPct: number | null; pkPct: number | null; faceoffPct: number | null };
 };
 
 export type SgGroup = { groupId: number; name: string; teams: SgStanding[] };
@@ -111,6 +113,20 @@ function toLeague(l: Json): SgLeague {
   };
 }
 
+function toBox(r: Json): SgStanding["box"] {
+  const optional = (v: unknown) => (v == null ? null : num(v));
+  const won = num(r.faceoffWins);
+  const faceoffs = won + num(r.faceoffLosses);
+  return {
+    shots: num(r.shots),
+    hits: num(r.hits),
+    pim: num(r.penaltyMinutes),
+    ppPct: optional(r.ppPercentage),
+    pkPct: optional(r.pkPercentage),
+    faceoffPct: faceoffs ? (won / faceoffs) * 100 : null,
+  };
+}
+
 export function parseStandings(page: Json): { league: SgLeague; groups: SgGroup[] } {
   const props = page.props as Json;
   const league = props.league as Json;
@@ -129,6 +145,7 @@ export function parseStandings(page: Json): { league: SgLeague; groups: SgGroup[
       goalsFor: num(r.goalsFor),
       goalsAgainst: num(r.goalsAgainst),
       streak: String(r.currentStreak ?? ""),
+      box: toBox(r),
     })),
   }));
   return { league: toLeague(league), groups };
